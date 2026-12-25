@@ -10,12 +10,16 @@ import re
 from collections import Counter
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
+from typing import ClassVar
 
 from .model import CANONICAL_FIELDS, REQUIRED_FIELDS, CatalogError
 
 
 @dataclass(frozen=True)
 class Mapping:
+    REQUIRED: ClassVar[tuple[str, ...]] = REQUIRED_FIELDS
+    AVAILABLE: ClassVar[tuple[str, ...]] = CANONICAL_FIELDS
+
     fields: dict[str, str]  # canonical field -> supplier column header
     currency: str
     decimal_separator: str = "."
@@ -29,13 +33,13 @@ class Mapping:
             isinstance(v, str) and v.strip() for v in self.fields.values()
         ):
             raise CatalogError("Mapping 'fields' must pair each field with a column name.")
-        unknown = sorted(set(self.fields) - set(CANONICAL_FIELDS))
+        unknown = sorted(set(self.fields) - set(self.AVAILABLE))
         if unknown:
             raise CatalogError(
                 f"Unknown field(s) in mapping: {', '.join(unknown)}. "
-                f"Available fields: {', '.join(CANONICAL_FIELDS)}."
+                f"Available fields: {', '.join(self.AVAILABLE)}."
             )
-        missing = [f for f in REQUIRED_FIELDS if f not in self.fields]
+        missing = [f for f in self.REQUIRED if f not in self.fields]
         if missing:
             raise CatalogError(f"The mapping must include: {', '.join(missing)}.")
         columns = Counter(v.strip() for v in self.fields.values())
@@ -98,7 +102,14 @@ class Mapping:
         return resolved
 
 
-def load_mapping(path: Path) -> Mapping:
+class RetailMapping(Mapping):
+    """Mapping for a merchant's own price file, which has the same layout options."""
+
+    REQUIRED = ("sku", "retail_price")
+    AVAILABLE = REQUIRED
+
+
+def load_mapping[M: Mapping](path: Path, kind: type[M] = Mapping) -> M:
     try:
         # object_pairs_hook: plain json.load would silently keep the last of two duplicate keys.
         data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_keys)
@@ -106,7 +117,7 @@ def load_mapping(path: Path) -> Mapping:
         raise CatalogError(f"Could not read mapping file '{path}': {exc.strerror}.") from exc
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise CatalogError(f"Mapping file '{path}' is not valid JSON: {exc}.") from exc
-    return Mapping.from_dict(data)
+    return kind.from_dict(data)
 
 
 def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:

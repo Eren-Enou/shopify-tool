@@ -29,6 +29,8 @@ class IssueCode(StrEnum):
     NUMERIC_SKU = "numeric_sku"
     INVALID_COST = "invalid_cost"
     ZERO_COST = "zero_cost"
+    INVALID_PRICE = "invalid_price"
+    ZERO_PRICE = "zero_price"
     INVALID_VALUE = "invalid_value"
     ENCODING = "encoding"
 
@@ -71,6 +73,27 @@ class Supplier:
     id: int
     code: str
     name: str
+
+
+@dataclass(frozen=True)
+class RetailPrice:
+    """One row of a merchant's price file. Unusable values are None."""
+
+    row_number: int
+    sku: str | None
+    price: Decimal | None
+
+
+@dataclass(frozen=True)
+class RetailPriceList:
+    """What the merchant charges for one supplier's products. Not the supplier's MSRP."""
+
+    supplier: Supplier
+    source_name: str
+    source_sha256: str
+    currency: str
+    prices: tuple[RetailPrice, ...]
+    issues: tuple[Issue, ...]
 
 
 @dataclass(frozen=True)

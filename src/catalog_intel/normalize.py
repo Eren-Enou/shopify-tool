@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from collections.abc import Sequence
 from decimal import Decimal
 
-from .ingest import BLANK, Cell, SourceTable
+from .ingest import BLANK, Cell, SourceRow, SourceTable
 from .mapping import Mapping
 from .model import (
     CatalogError,
@@ -14,12 +15,19 @@ from .model import (
     Issue,
     IssueCode,
     NormalizedCatalog,
+    RetailPrice,
     Severity,
 )
 
 EXCEL_ERRORS = {"#N/A", "#REF!", "#VALUE!", "#NAME?", "#DIV/0!", "#NULL!", "#NUM!"}
 SYMBOL_CURRENCIES = {"€": "EUR", "£": "GBP"}
 DOLLAR_CURRENCIES = {"USD", "CAD", "AUD", "NZD", "SGD", "HKD", "MXN"}
+
+# Amounts a file must provide, with the codes for an unusable and a zero value.
+MONEY_CODES = {
+    "cost": (IssueCode.INVALID_COST, IssueCode.ZERO_COST),
+    "retail_price": (IssueCode.INVALID_PRICE, IssueCode.ZERO_PRICE),
+}
 
 
 def loose_key(sku: str) -> str:
@@ -39,7 +47,7 @@ def normalize(table: SourceTable, mapping: Mapping) -> NormalizedCatalog:
             "No row has a usable cost. Check which column is mapped to 'cost' "
             f"and that the decimal separator is '{mapping.decimal_separator}'."
         )
-    _check_repeated_skus(records, issues)
+    check_repeated_skus(records, issues)
     issues.sort(key=lambda i: i.row_number or 0)
     return NormalizedCatalog(table.headers, tuple(records), tuple(issues), table.blank_rows)
 
@@ -53,15 +61,9 @@ def _record(row, columns, width, mapping, issues) -> CatalogRecord:
         return row.cells[index] if index < len(row.cells) else BLANK
 
     raw = tuple(c.text for c in row.cells)
-    sku = _sku(cell("sku"), report)
+    sku = read_sku(cell("sku"), report)
 
-    if any(c.text.strip() for c in row.cells[width:]):
-        report(
-            IssueCode.ROW_SHAPE,
-            Severity.ERROR,
-            f"The row has more values than the {width} column headers, so its values may be "
-            "in the wrong columns. Only the SKU was read.",
-        )
+    if has_extra_values(row, width, report):
         return CatalogRecord(row.number, sku, None, raw=raw)
 
     values = {}
@@ -70,12 +72,24 @@ def _record(row, columns, width, mapping, issues) -> CatalogRecord:
         if field == "sku":
             continue
         if field in ("cost", "msrp"):
-            values[field] = _money(source, field, mapping, report)
+            values[field] = read_money(source, field, mapping, report)
         elif field == "barcode":
             values[field] = _barcode(source, report)
         else:
             values[field] = _text(source, field, report)
     return CatalogRecord(row.number, sku, raw=raw, **values)
+
+
+def has_extra_values(row: SourceRow, width: int, report) -> bool:
+    if not any(c.text.strip() for c in row.cells[width:]):
+        return False
+    report(
+        IssueCode.ROW_SHAPE,
+        Severity.ERROR,
+        f"The row has more values than the {width} column headers, so its values may be "
+        "in the wrong columns. Only the SKU was read.",
+    )
+    return True
 
 
 def _identifier_problem(cell: Cell) -> str | None:
@@ -98,7 +112,7 @@ def _identifier_problem(cell: Cell) -> str | None:
     return None
 
 
-def _sku(cell: Cell, report) -> str | None:
+def read_sku(cell: Cell, report) -> str | None:
     text = cell.text.strip()
     if problem := _identifier_problem(cell):
         report(IssueCode.INVALID_SKU, Severity.ERROR, f"The SKU {problem}.", "sku")
@@ -141,17 +155,18 @@ def _text(cell: Cell, field: str, report) -> str | None:
     return text or None
 
 
-def _money(cell: Cell, field: str, mapping: Mapping, report) -> Decimal | None:
-    is_cost = field == "cost"
-    code = IssueCode.INVALID_COST if is_cost else IssueCode.INVALID_VALUE
-    severity = Severity.ERROR if is_cost else Severity.WARNING
+def read_money(cell: Cell, field: str, mapping: Mapping, report) -> Decimal | None:
+    invalid, zero = MONEY_CODES.get(field, (IssueCode.INVALID_VALUE, None))
+    required = field in MONEY_CODES
+    severity = Severity.ERROR if required else Severity.WARNING
+    label = field.replace("_", " ")
     text = cell.text.strip()
     if cell.kind == "formula":
-        report(code, severity, f"The {field} is an Excel formula without a saved result.", field)
+        report(invalid, severity, f"The {label} is an Excel formula without a saved result.", field)
         return None
     if not text:
-        if is_cost:
-            report(code, severity, "The cost is empty.", field)
+        if required:
+            report(invalid, severity, f"The {label} is empty.", field)
         return None
     try:
         if cell.kind == "number":
@@ -161,10 +176,10 @@ def _money(cell: Cell, field: str, mapping: Mapping, report) -> Decimal | None:
         else:
             amount = parse_money(text, mapping.currency, mapping.decimal_separator)
     except ValueError as exc:
-        report(code, severity, f"The {field} '{text}' {exc}.", field)
+        report(invalid, severity, f"The {label} '{text}' {exc}.", field)
         return None
-    if is_cost and amount == 0:
-        report(IssueCode.ZERO_COST, Severity.WARNING, "The cost is zero.", field)
+    if zero and amount == 0:
+        report(zero, Severity.WARNING, f"The {label} is zero.", field)
     return amount
 
 
@@ -180,7 +195,7 @@ def parse_money(text: str, currency: str, decimal_separator: str) -> Decimal:
         else:
             matches = SYMBOL_CURRENCIES.get(marker, marker.upper()) == currency
         if not matches:
-            raise ValueError(f"does not match the catalog currency {currency}")
+            raise ValueError(f"does not match the currency {currency}")
     if sign or number.startswith("-"):
         raise ValueError("is negative")
     group = "," if decimal_separator == "." else "."
@@ -192,7 +207,9 @@ def parse_money(text: str, currency: str, decimal_separator: str) -> Decimal:
     return Decimal(number.replace(group, "").replace(decimal_separator, "."))
 
 
-def _check_repeated_skus(records: list[CatalogRecord], issues: list[Issue]) -> None:
+def check_repeated_skus(
+    records: Sequence[CatalogRecord | RetailPrice], issues: list[Issue]
+) -> None:
     rows_by_sku: dict[str, list[int]] = defaultdict(list)
     for record in records:
         if record.sku:
