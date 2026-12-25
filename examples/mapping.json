@@ -1,0 +1,13 @@
+{
+  "currency": "USD",
+  "decimal_separator": ".",
+  "header_row": 1,
+  "fields": {
+    "sku": "Item No.",
+    "name": "Product",
+    "cost": "Wholesale",
+    "barcode": "UPC",
+    "category": "Dept",
+    "msrp": "List Price"
+  }
+}

@@ -1,0 +1,218 @@
+"""Command-line front end. Holds presentation only; the work happens in the other modules."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+import sys
+from pathlib import Path
+
+from .compare import Change, Comparison, ProductChange, compare
+from .ingest import read_table
+from .mapping import load_mapping
+from .model import CatalogError, Issue, Severity
+from .normalize import normalize
+from .store import Store
+
+HEADINGS = {
+    Change.NEW: "New products",
+    Change.MISSING: "Missing from the latest catalog (not necessarily discontinued)",
+    Change.COST_INCREASE: "Cost increases",
+    Change.COST_DECREASE: "Cost decreases",
+    Change.INFO_CHANGED: "Product information changed, same cost",
+    Change.NEEDS_REVIEW: "Needs review (could not be compared)",
+    Change.UNCHANGED: "Unchanged",
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")  # older Windows consoles lack some characters
+    args = _parser().parse_args(argv)
+    try:
+        args.run(args)
+    except CatalogError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    except sqlite3.Error as exc:
+        print(f"Error: the catalog database reported a problem: {exc}.", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="catalog-intel", description="Track and compare supplier product catalogs."
+    )
+    parser.add_argument(
+        "--db", default="catalogs.db", help="catalog history file (default: %(default)s)"
+    )
+    commands = parser.add_subparsers(required=True, metavar="COMMAND")
+
+    cmd = commands.add_parser("add-supplier", help="register a supplier")
+    cmd.add_argument("code", help="short code, such as acme")
+    cmd.add_argument("name", help='full name, such as "Acme Trading"')
+    cmd.set_defaults(run=_add_supplier)
+
+    cmd = commands.add_parser("import", help="save a supplier file as a new snapshot")
+    cmd.add_argument("file", type=Path)
+    cmd.add_argument("--supplier", required=True)
+    cmd.add_argument("--mapping", required=True, type=Path, help="JSON column mapping")
+    cmd.add_argument("--check", action="store_true", help="report problems without saving")
+    cmd.add_argument("--allow-repeat", action="store_true", help="import an identical file again")
+    cmd.set_defaults(run=_import)
+
+    cmd = commands.add_parser("snapshots", help="list a supplier's saved snapshots")
+    cmd.add_argument("--supplier", required=True)
+    cmd.set_defaults(run=_snapshots)
+
+    cmd = commands.add_parser("issues", help="show every problem found in a snapshot")
+    cmd.add_argument("snapshot", type=int)
+    cmd.set_defaults(run=_issues)
+
+    cmd = commands.add_parser("compare", help="compare two snapshots (default: the last two)")
+    cmd.add_argument("--supplier", required=True)
+    cmd.add_argument("--old", type=int, help="snapshot number")
+    cmd.add_argument("--new", type=int, help="snapshot number")
+    cmd.add_argument("--json", type=Path, help="also write the full result to a new JSON file")
+    cmd.set_defaults(run=_compare)
+    return parser
+
+
+def _add_supplier(args) -> None:
+    with Store(args.db) as store:
+        supplier = store.add_supplier(args.code, args.name)
+    print(f"Added supplier {supplier.code} ({supplier.name}).")
+
+
+def _import(args) -> None:
+    mapping = load_mapping(args.mapping)
+    with Store(args.db) as store:
+        supplier = store.supplier(args.supplier)
+        table = read_table(args.file, mapping)
+        catalog = normalize(table, mapping)
+        if args.check:
+            print(f"Checked {table.source_name}: {len(catalog.records)} rows. Nothing was saved.")
+        else:
+            snapshot = store.add_snapshot(
+                supplier,
+                table.source_name,
+                table.sha256,
+                mapping,
+                catalog,
+                allow_repeat=args.allow_repeat,
+            )
+            print(
+                f"Saved snapshot {snapshot.id} for {supplier.name}: "
+                f"{snapshot.record_count} rows from {snapshot.source_name}."
+            )
+    if catalog.blank_rows:
+        print(f"Skipped {catalog.blank_rows} blank row(s).")
+    _print_issues(catalog.issues, limit=20)
+
+
+def _snapshots(args) -> None:
+    with Store(args.db) as store:
+        snapshots = store.snapshots(store.supplier(args.supplier))
+    for s in snapshots:
+        print(f"{s.id:>4}  {s.imported_at}  {s.record_count:>6} rows  {s.source_name}")
+    if not snapshots:
+        print("No snapshots yet.")
+
+
+def _issues(args) -> None:
+    with Store(args.db) as store:
+        store.snapshot(args.snapshot)
+        _print_issues(store.issues(args.snapshot))
+
+
+def _compare(args) -> None:
+    if (args.old is None) != (args.new is None):
+        raise CatalogError("Give both --old and --new, or neither to compare the last two.")
+    with Store(args.db) as store:
+        supplier = store.supplier(args.supplier)
+        if args.old is None:
+            snapshots = store.snapshots(supplier)
+            if len(snapshots) < 2:
+                raise CatalogError(f"{supplier.name} needs at least two snapshots to compare.")
+            old_id, new_id = (s.id for s in snapshots[-2:])
+        else:
+            old_id, new_id = args.old, args.new
+        old, new = store.snapshot(old_id), store.snapshot(new_id)
+    for snapshot in (old, new):
+        if snapshot.supplier != supplier:
+            raise CatalogError(f"Snapshot {snapshot.id} does not belong to {supplier.name}.")
+    result = compare(old, new)
+    _print_comparison(result)
+    if args.json:
+        _write_new_file(args.json, json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
+        print(f"\nFull result written to {args.json}")
+
+
+def _write_new_file(path: Path, text: str) -> None:
+    try:
+        with path.open("x", encoding="utf-8") as file:
+            file.write(text + "\n")
+    except FileExistsError as exc:
+        raise CatalogError(f"'{path}' already exists and was not overwritten.") from exc
+    except OSError as exc:
+        raise CatalogError(f"Could not write '{path}': {exc.strerror}.") from exc
+
+
+def _print_issues(issues: list[Issue] | tuple[Issue, ...], limit: int | None = None) -> None:
+    if not issues:
+        print("No problems found.")
+        return
+    errors = sum(i.severity is Severity.ERROR for i in issues)
+    print(f"Problems found: {errors} error(s), {len(issues) - errors} warning(s).")
+    # Errors first, so that a cut-off list never hides one behind warnings.
+    ordered = sorted(issues, key=lambda i: i.severity is not Severity.ERROR)
+    for issue in ordered[:limit]:
+        where = f"row {issue.row_number}" if issue.row_number else "file"
+        print(f"  {issue.severity.value:<7} {where}: {issue.message}")
+    if limit is not None and len(issues) > limit:
+        print(f"  ... and {len(issues) - limit} more. Use the 'issues' command to see them all.")
+
+
+def _print_comparison(result: Comparison) -> None:
+    old, new = result.old, result.new
+    print(f"{new.supplier.name}: snapshot {old.id} ({old.source_name}) -> ", end="")
+    print(f"snapshot {new.id} ({new.source_name}), costs in {new.currency}\n")
+    unreadable = sum(r.sku is None for r in new.records)
+    for change, heading in HEADINGS.items():
+        items = result.of(change)
+        print(f"{heading}: {len(items)}")
+        if change is not Change.UNCHANGED:
+            for item in items:
+                print(f"  {_describe(item)}")
+        if change is Change.MISSING and items and unreadable:
+            print(f"  Note: {unreadable} row(s) in the latest catalog have no usable SKU, ", end="")
+            print("so some of these products may still be listed.")
+    print(f"Duplicate or invalid identifiers: {len(result.identifier_problems)}")
+    for problem in result.identifier_problems:
+        rows = ", ".join(map(str, problem.rows))
+        what = f"SKU {problem.sku} is duplicated" if problem.sku else "no usable SKU"
+        print(f"  snapshot {problem.snapshot_id}, row(s) {rows}: {what}")
+
+
+def _describe(item: ProductChange) -> str:
+    name = (item.new_rows or item.old_rows)[0].name
+    parts = [f"{item.sku}  {name}" if name else item.sku]
+    if item.cost_difference:
+        percent = item.cost_change_percent
+        suffix = "" if percent is None else f", {percent:+}%"
+        parts.append(f"{item.old_cost} -> {item.new_cost} ({item.cost_difference:+}{suffix})")
+    elif item.change is Change.NEW and item.new_cost is not None:
+        parts.append(f"cost {item.new_cost}")
+    elif item.change is Change.MISSING and item.old_cost is not None:
+        parts.append(f"last cost {item.old_cost}")
+    if item.changed_fields:
+        parts.append(f"changed: {', '.join(item.changed_fields)}")
+    parts.extend(item.notes)
+    return " | ".join(parts)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
