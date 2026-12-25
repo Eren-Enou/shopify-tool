@@ -86,14 +86,14 @@ class Comparison:
                     "sku": c.sku,
                     "change": c.change.value,
                     "name": (c.new_rows or c.old_rows)[0].name,
-                    "old_cost": _text(c.old_cost),
-                    "new_cost": _text(c.new_cost),
-                    "cost_difference": _text(c.cost_difference),
-                    "cost_change_percent": _text(c.cost_change_percent),
+                    "old_cost": amount_text(c.old_cost),
+                    "new_cost": amount_text(c.new_cost),
+                    "cost_difference": amount_text(c.cost_difference),
+                    "cost_change_percent": amount_text(c.cost_change_percent),
                     "changed_fields": {
                         f: {
-                            "old": _text(getattr(c.old_rows[0], f)),
-                            "new": _text(getattr(c.new_rows[0], f)),
+                            "old": amount_text(getattr(c.old_rows[0], f)),
+                            "new": amount_text(getattr(c.new_rows[0], f)),
                         }
                         for f in c.changed_fields
                     },
@@ -214,6 +214,6 @@ def _snapshot_dict(snapshot: Snapshot) -> dict:
     }
 
 
-def _text(value: object) -> str | None:
+def amount_text(value: object) -> str | None:
     # format 'f' keeps Decimals out of scientific notation
     return format(value, "f") if isinstance(value, Decimal) else value
