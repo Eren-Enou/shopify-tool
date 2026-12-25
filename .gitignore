@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# Local application data
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Never commit real supplier catalogs; only the synthetic examples are allowed.
+*.csv
+*.xlsx
+*.xls
+!examples/*.csv
+!examples/*.xlsx
+
+# Secrets and editor files
+.env
+.env.*
+.vscode/
+.idea/
+.claude/settings.local.json

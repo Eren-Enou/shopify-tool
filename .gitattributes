@@ -1,0 +1,4 @@
+* text=auto eol=lf
+# Imported files are hashed byte-for-byte; never rewrite their line endings.
+*.csv -text
+*.xlsx binary
