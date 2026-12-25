@@ -1,11 +1,12 @@
 # Supplier Catalog Intelligence
 
 Keeps a local history of supplier product catalogs (CSV and XLSX) and shows what changed between
-two versions: new and missing products, cost increases and decreases, changed product information,
-and rows that need attention. It works offline, needs no account, and never modifies imported files.
+two versions: new and missing products, cost changes, changed product information, and rows that
+need attention. With your own retail prices it also shows which products fall below a target gross
+margin. It works offline, needs no account, and never modifies imported files.
 
 **Status:** the processing engine works from the command line. There is no graphical interface,
-margin analysis, Shopify export or Windows installer yet. See [PROJECT_PLAN.md](PROJECT_PLAN.md).
+Shopify export or Windows installer yet. See [PROJECT_PLAN.md](PROJECT_PLAN.md).
 
 ## Install
 
@@ -24,12 +25,14 @@ The files in `examples/` are synthetic. The database is created in the current f
 
 ```powershell
 .venv\Scripts\catalog-intel add-supplier northwind "Northwind Home"
-.venv\Scripts\catalog-intel import examples\northwind_2026-01.csv --supplier northwind --mapping examples\mapping.json
-.venv\Scripts\catalog-intel import examples\northwind_2026-02.xlsx --supplier northwind --mapping examples\mapping.json
-.venv\Scripts\catalog-intel compare --supplier northwind --json comparison.json
+.venv\Scripts\catalog-intel save-mapping --supplier northwind --mapping examples\mapping.json
+.venv\Scripts\catalog-intel import examples\northwind_2026-01.csv --supplier northwind
+.venv\Scripts\catalog-intel import examples\northwind_2026-02.xlsx --supplier northwind
+.venv\Scripts\catalog-intel analyze --supplier northwind --retail examples\retail_prices.csv --retail-mapping examples\retail_mapping.json --target-margin 40 --json analysis.json
 ```
 
-Other commands: `snapshots`, `issues`, and `import --check`, which reports problems without saving.
+Other commands: `compare` (without margins), `snapshots`, `issues`, `show-mapping`, and
+`import --check`, which reports mapping and data problems without saving.
 Add `--help` to any command. `--db PATH`, placed before the command, selects another history file.
 
 ## Column mapping
@@ -45,6 +48,30 @@ A JSON file states which supplier column holds each field; nothing is guessed. S
 | `header_row` | Row holding the column names, default 1 |
 | `sheet` | Needed when several sheets contain data |
 | `delimiter`, `encoding` | CSV only, for files where detection is not enough |
+
+The saved mapping is used for every import unless `--mapping` names another file. When a supplier
+changes its layout, write the mapping out with `show-mapping --output FILE`, edit it, and save it
+again. Snapshots keep the mapping they were imported with.
+
+## Margin analysis
+
+`analyze` needs a CSV or XLSX file with your own selling prices and a mapping with two fields, `sku`
+and `retail_price` (see [examples/retail_mapping.json](examples/retail_mapping.json)). The file is
+read for that analysis only and is not stored.
+
+- Gross profit = retail price − wholesale cost. Gross margin = gross profit ÷ retail price.
+- Minimum price for the target = wholesale cost ÷ (1 − target margin), rounded up to the currency's
+  smallest unit.
+- **Previous and current margins both use the retail price you supply**, so the difference shows
+  only the effect of the cost change. The previous margin is not a record of past earnings.
+- This is gross margin, not net profit. Shipping, transaction fees, taxes, overhead and other
+  expenses are excluded. Use prices without sales tax or VAT if your costs exclude it.
+- The supplier's list price (MSRP) is never used as your price.
+- SKUs must match exactly. The price file should cover only the chosen supplier's products: another
+  supplier's product with an identical SKU cannot be told apart.
+- A missing or zero retail price, or a missing cost, gives `unknown`. A duplicated SKU or a zero cost
+  gives `needs_review`. No margin is calculated for either.
+- Displayed percentages are rounded to two decimals, but the comparison with the target is exact.
 
 ## How problems are handled
 

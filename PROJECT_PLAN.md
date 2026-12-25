@@ -3,7 +3,7 @@
 **Goal:** a sellable Windows release within 14 days of 2026-12-25 (by 2027-01-07), aiming for
 $200–500 in monthly sales. Users are independent retailers, catalog managers and small agencies.
 
-**Hypothesis to validate with customers:** persistent supplier history and clear cost-change
+**Hypothesis to validate with customers at an expected price of $39–49:** persistent supplier history and clear cost-change
 insight are worth paying for, compared with a spreadsheet or a one-off converter.
 
 ## Milestones
@@ -11,10 +11,10 @@ insight are worth paying for, compared with a spreadsheet or a one-off converter
 | Days | Milestone | Status |
 | --- | --- | --- |
 | 1–2 | Foundation, data model, CSV/XLSX import | Done |
-| 3–4 | Mapping and normalization | Done with JSON files; saved profiles per supplier remain |
+| 3–4 | Mapping, normalization and saved supplier profiles | Done |
 | 5–6 | Snapshots and comparison | Done |
-| 7–8 | Retail price import, margins, target margin | Next |
-| 9–10 | Desktop interface | |
+| 7–8 | Retail price import, margins, target margin | Done |
+| 9–10 | Desktop interface | Next |
 | 11 | Comparison report and Shopify new-product export | |
 | 12 | Reliability, including real supplier files | |
 | 13 | Windows packaging and clean-machine test | |
@@ -35,6 +35,13 @@ insight are worth paying for, compared with a spreadsheet or a one-off converter
 
 Shopify export, then report formats beyond one, then comparing snapshots other than the last two.
 
+## Requirements found for the desktop interface
+
+- Show the columns of a chosen file so that users can build a mapping without editing JSON.
+- Remember the retail price mapping and target margin; only supplier mappings are saved today.
+- Show margins for a supplier's first catalog. `analyze` currently needs two snapshots.
+- Choose a default database location in the user's profile and a way to back it up.
+
 ## Technology decision (2026-12-25)
 
 **Python 3.12, `openpyxl` (MIT) and the standard library's SQLite, `csv` and `decimal`.**
@@ -49,5 +56,5 @@ release appears.
 ## Open decisions for the owner
 
 - Whether the repository should stay public. It currently is, with no license granted.
-- Product name, price and sales channel.
+- Product name, final price and sales channel.
 - Code-signing certificate: unsigned Windows applications trigger SmartScreen warnings.
