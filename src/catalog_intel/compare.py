@@ -1,0 +1,219 @@
+"""Compare two snapshots from one supplier."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
+from enum import StrEnum
+
+from .model import INFO_FIELDS, CatalogError, CatalogRecord, Snapshot
+from .normalize import loose_key
+
+
+class Change(StrEnum):
+    NEW = "new"
+    MISSING = "missing"  # absent from the latest file; not proof of discontinuation
+    COST_INCREASE = "cost_increase"
+    COST_DECREASE = "cost_decrease"
+    INFO_CHANGED = "info_changed"  # same cost, different product information
+    UNCHANGED = "unchanged"
+    NEEDS_REVIEW = "needs_review"  # in both files, but duplicated or without a usable cost
+
+
+@dataclass(frozen=True)
+class ProductChange:
+    sku: str
+    change: Change
+    old_rows: tuple[CatalogRecord, ...]  # more than one row means a duplicated SKU
+    new_rows: tuple[CatalogRecord, ...]
+    changed_fields: tuple[str, ...] = ()
+    notes: tuple[str, ...] = ()
+
+    @property
+    def old_cost(self) -> Decimal | None:
+        return self.old_rows[0].cost if len(self.old_rows) == 1 else None
+
+    @property
+    def new_cost(self) -> Decimal | None:
+        return self.new_rows[0].cost if len(self.new_rows) == 1 else None
+
+    @property
+    def cost_difference(self) -> Decimal | None:
+        if self.old_cost is None or self.new_cost is None:
+            return None
+        return self.new_cost - self.old_cost
+
+    @property
+    def cost_change_percent(self) -> Decimal | None:
+        if self.cost_difference is None or not self.old_cost:
+            return None
+        percent = self.cost_difference / self.old_cost * 100
+        return percent.quantize(Decimal("0.01"), ROUND_HALF_UP)
+
+
+@dataclass(frozen=True)
+class IdentifierProblem:
+    snapshot_id: int
+    kind: str  # "duplicate" or "invalid"
+    rows: tuple[int, ...]
+    sku: str | None = None
+
+
+@dataclass(frozen=True)
+class Comparison:
+    old: Snapshot
+    new: Snapshot
+    changes: tuple[ProductChange, ...]
+    identifier_problems: tuple[IdentifierProblem, ...]
+
+    def of(self, change: Change) -> list[ProductChange]:
+        return [c for c in self.changes if c.change is change]
+
+    def counts(self) -> dict[str, int]:
+        return {change.value: len(self.of(change)) for change in Change}
+
+    def to_dict(self) -> dict:
+        """JSON-ready form. Amounts are strings so that decimals stay exact."""
+        return {
+            "supplier": {"code": self.new.supplier.code, "name": self.new.supplier.name},
+            "currency": self.new.currency,
+            "old_snapshot": _snapshot_dict(self.old),
+            "new_snapshot": _snapshot_dict(self.new),
+            "counts": self.counts(),
+            "changes": [
+                {
+                    "sku": c.sku,
+                    "change": c.change.value,
+                    "name": (c.new_rows or c.old_rows)[0].name,
+                    "old_cost": _text(c.old_cost),
+                    "new_cost": _text(c.new_cost),
+                    "cost_difference": _text(c.cost_difference),
+                    "cost_change_percent": _text(c.cost_change_percent),
+                    "changed_fields": {
+                        f: {
+                            "old": _text(getattr(c.old_rows[0], f)),
+                            "new": _text(getattr(c.new_rows[0], f)),
+                        }
+                        for f in c.changed_fields
+                    },
+                    "old_rows": [r.row_number for r in c.old_rows],
+                    "new_rows": [r.row_number for r in c.new_rows],
+                    "notes": list(c.notes),
+                }
+                for c in self.changes
+            ],
+            "identifier_problems": [
+                {"snapshot_id": p.snapshot_id, "kind": p.kind, "sku": p.sku, "rows": list(p.rows)}
+                for p in self.identifier_problems
+            ],
+        }
+
+
+def compare(old: Snapshot, new: Snapshot) -> Comparison:
+    if old.supplier.id != new.supplier.id:
+        raise CatalogError("Only catalogs from the same supplier can be compared.")
+    if old.id == new.id:
+        raise CatalogError("Choose two different snapshots to compare.")
+    if old.currency != new.currency:
+        raise CatalogError(
+            f"The catalogs use different currencies ({old.currency} and {new.currency}), "
+            "so their costs cannot be compared."
+        )
+
+    old_by_sku, new_by_sku = _by_sku(old), _by_sku(new)
+    # A column mapped in only one snapshot would make every product look changed.
+    shared = [f for f in INFO_FIELDS if f in old.mapped_fields and f in new.mapped_fields]
+    changes = [
+        _classify(sku, tuple(old_by_sku.get(sku, ())), tuple(new_by_sku.get(sku, ())), shared)
+        for sku in sorted(old_by_sku.keys() | new_by_sku.keys())
+    ]
+    return Comparison(
+        old,
+        new,
+        tuple(_note_similar(changes)),
+        tuple(_problems(old, old_by_sku) + _problems(new, new_by_sku)),
+    )
+
+
+def _by_sku(snapshot: Snapshot) -> dict[str, list[CatalogRecord]]:
+    result = defaultdict(list)
+    for record in snapshot.records:
+        if record.sku is not None:
+            result[record.sku].append(record)
+    return result
+
+
+def _classify(sku, old, new, info_fields) -> ProductChange:
+    notes = []
+    for rows, label in ((old, "old"), (new, "new")):
+        if len(rows) > 1:
+            notes.append(f"appears {len(rows)} times in the {label} catalog")
+        elif rows and rows[0].cost is None:
+            notes.append(f"has no usable cost in the {label} catalog")
+    notes = tuple(notes)
+
+    if not old:
+        return ProductChange(sku, Change.NEW, old, new, notes=notes)
+    if not new:
+        return ProductChange(sku, Change.MISSING, old, new, notes=notes)
+    if notes:
+        return ProductChange(sku, Change.NEEDS_REVIEW, old, new, notes=notes)
+
+    before, after = old[0], new[0]
+    changed = tuple(f for f in info_fields if getattr(before, f) != getattr(after, f))
+    if after.cost > before.cost:
+        change = Change.COST_INCREASE
+    elif after.cost < before.cost:
+        change = Change.COST_DECREASE
+    elif changed:
+        change = Change.INFO_CHANGED
+    else:
+        change = Change.UNCHANGED
+    return ProductChange(sku, change, old, new, changed)
+
+
+def _note_similar(changes: list[ProductChange]) -> list[ProductChange]:
+    """Point out a new SKU that looks like a reformatted missing one, without merging them."""
+    by_key = defaultdict(lambda: {Change.NEW: [], Change.MISSING: []})
+    for c in changes:
+        if c.change in (Change.NEW, Change.MISSING):
+            by_key[loose_key(c.sku)][c.change].append(c.sku)
+    result = []
+    for c in changes:
+        if c.change in (Change.NEW, Change.MISSING):
+            other = Change.MISSING if c.change is Change.NEW else Change.NEW
+            if similar := by_key[loose_key(c.sku)][other]:
+                note = f"may be the same product as {other.value} SKU {', '.join(similar)}"
+                c = ProductChange(c.sku, c.change, c.old_rows, c.new_rows, (), (*c.notes, note))
+        result.append(c)
+    return result
+
+
+def _problems(snapshot: Snapshot, by_sku) -> list[IdentifierProblem]:
+    duplicates = [
+        IdentifierProblem(snapshot.id, "duplicate", tuple(r.row_number for r in rows), sku)
+        for sku, rows in sorted(by_sku.items())
+        if len(rows) > 1
+    ]
+    invalid = [
+        IdentifierProblem(snapshot.id, "invalid", (r.row_number,))
+        for r in snapshot.records
+        if r.sku is None
+    ]
+    return duplicates + invalid
+
+
+def _snapshot_dict(snapshot: Snapshot) -> dict:
+    return {
+        "id": snapshot.id,
+        "source_name": snapshot.source_name,
+        "source_sha256": snapshot.source_sha256,
+        "imported_at": snapshot.imported_at,
+        "record_count": snapshot.record_count,
+    }
+
+
+def _text(value: object) -> str | None:
+    # format 'f' keeps Decimals out of scientific notation
+    return format(value, "f") if isinstance(value, Decimal) else value
