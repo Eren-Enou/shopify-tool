@@ -22,10 +22,10 @@ from .model import (
     Supplier,
 )
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # Prices are stored as text so that decimals stay exact.
-SCHEMA = """
+SCHEMA_V1 = """
 CREATE TABLE supplier (
     id INTEGER PRIMARY KEY,
     code TEXT NOT NULL UNIQUE,
@@ -74,6 +74,19 @@ CREATE INDEX issue_snapshot ON issue(snapshot_id);
     for action in ("update", "delete")
 )
 
+# MIGRATIONS[n] upgrades a version n database to n + 1. A new database runs through all of them,
+# so there is only one definition of each version. Never edit a step that has been released.
+MIGRATIONS = (
+    SCHEMA_V1,
+    """
+CREATE TABLE supplier_profile (
+    supplier_id INTEGER PRIMARY KEY REFERENCES supplier(id),
+    mapping_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+""",
+)
+
 SNAPSHOT_QUERY = """
 SELECT s.id, s.imported_at, s.source_name, s.source_sha256, s.currency, s.mapping_json,
        s.record_count, p.id AS supplier_id, p.code, p.name
@@ -102,11 +115,15 @@ class Store:
         version = self._db.execute("PRAGMA user_version").fetchone()[0]
         if version == SCHEMA_VERSION:
             return
-        if version != 0:
-            raise CatalogError(f"'{path}' was created by a different version of this application.")
-        if self._db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
+        if not 0 <= version < SCHEMA_VERSION:
+            raise CatalogError(f"'{path}' was created by a newer version of this application.")
+        if version == 0 and self._db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
             raise CatalogError(f"'{path}' is a database that belongs to another application.")
-        self._db.executescript(f"BEGIN;{SCHEMA}PRAGMA user_version = {SCHEMA_VERSION};COMMIT;")
+        steps = "".join(MIGRATIONS[version:])
+        # One transaction: a failed upgrade leaves the database as it was.
+        self._db.executescript(
+            f"BEGIN IMMEDIATE;{steps}PRAGMA user_version = {SCHEMA_VERSION};COMMIT;"
+        )
 
     def close(self) -> None:
         self._db.close()
@@ -145,6 +162,22 @@ class Store:
                 return supplier
         raise CatalogError(f"Supplier '{code}' does not exist. Add it first.")
 
+    def save_profile(self, supplier: Supplier, mapping: Mapping) -> None:
+        """Set the mapping to use for future imports. Snapshots keep their own copy of theirs."""
+        with self._db:
+            self._db.execute(
+                "INSERT INTO supplier_profile (supplier_id, mapping_json, updated_at) "
+                "VALUES (?, ?, ?) ON CONFLICT (supplier_id) DO UPDATE "
+                "SET mapping_json = excluded.mapping_json, updated_at = excluded.updated_at",
+                (supplier.id, mapping.to_json(), _now()),
+            )
+
+    def profile(self, supplier: Supplier) -> Mapping | None:
+        row = self._db.execute(
+            "SELECT mapping_json FROM supplier_profile WHERE supplier_id = ?", (supplier.id,)
+        ).fetchone()
+        return None if row is None else Mapping.from_dict(json.loads(row["mapping_json"]))
+
     def add_snapshot(
         self,
         supplier: Supplier,
@@ -171,7 +204,7 @@ class Store:
                 "currency, mapping_json, headers_json, record_count) VALUES (?,?,?,?,?,?,?,?)",
                 (
                     supplier.id,
-                    datetime.now(UTC).isoformat(timespec="seconds"),
+                    _now(),
                     source_name,
                     source_sha256,
                     mapping.currency,
@@ -230,6 +263,10 @@ class Store:
             (snapshot_id,),
         )
         return [Issue(IssueCode(r[0]), Severity(r[1]), *r[2:]) for r in rows]
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _to_text(amount: Decimal | None) -> str | None:

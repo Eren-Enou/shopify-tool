@@ -10,8 +10,8 @@ from pathlib import Path
 
 from .compare import Change, Comparison, ProductChange, compare
 from .ingest import read_table
-from .mapping import load_mapping
-from .model import CatalogError, Issue, Severity
+from .mapping import Mapping, load_mapping
+from .model import CatalogError, Issue, Severity, Supplier
 from .normalize import normalize
 from .store import Store
 
@@ -56,10 +56,20 @@ def _parser() -> argparse.ArgumentParser:
     cmd.add_argument("name", help='full name, such as "Acme Trading"')
     cmd.set_defaults(run=_add_supplier)
 
+    cmd = commands.add_parser("save-mapping", help="save or replace a supplier's column mapping")
+    cmd.add_argument("--supplier", required=True)
+    cmd.add_argument("--mapping", required=True, type=Path, help="JSON column mapping")
+    cmd.set_defaults(run=_save_mapping)
+
+    cmd = commands.add_parser("show-mapping", help="show a supplier's saved column mapping")
+    cmd.add_argument("--supplier", required=True)
+    cmd.add_argument("--output", type=Path, help="write it to a new JSON file for editing")
+    cmd.set_defaults(run=_show_mapping)
+
     cmd = commands.add_parser("import", help="save a supplier file as a new snapshot")
     cmd.add_argument("file", type=Path)
     cmd.add_argument("--supplier", required=True)
-    cmd.add_argument("--mapping", required=True, type=Path, help="JSON column mapping")
+    cmd.add_argument("--mapping", type=Path, help="use this mapping instead of the saved one")
     cmd.add_argument("--check", action="store_true", help="report problems without saving")
     cmd.add_argument("--allow-repeat", action="store_true", help="import an identical file again")
     cmd.set_defaults(run=_import)
@@ -87,10 +97,36 @@ def _add_supplier(args) -> None:
     print(f"Added supplier {supplier.code} ({supplier.name}).")
 
 
-def _import(args) -> None:
+def _save_mapping(args) -> None:
     mapping = load_mapping(args.mapping)
     with Store(args.db) as store:
         supplier = store.supplier(args.supplier)
+        store.save_profile(supplier, mapping)
+    print(f"Saved the column mapping for {supplier.name}. Earlier snapshots are not affected.")
+
+
+def _show_mapping(args) -> None:
+    with Store(args.db) as store:
+        mapping = _saved_mapping(store, store.supplier(args.supplier))
+    text = json.dumps(json.loads(mapping.to_json()), indent=2, ensure_ascii=False)
+    if args.output:
+        _write_new_file(args.output, text)
+        print(f"Mapping written to {args.output}")
+    else:
+        print(text)
+
+
+def _saved_mapping(store: Store, supplier: Supplier) -> Mapping:
+    mapping = store.profile(supplier)
+    if mapping is None:
+        raise CatalogError(f"{supplier.name} has no saved column mapping yet.")
+    return mapping
+
+
+def _import(args) -> None:
+    with Store(args.db) as store:
+        supplier = store.supplier(args.supplier)
+        mapping = load_mapping(args.mapping) if args.mapping else _saved_mapping(store, supplier)
         table = read_table(args.file, mapping)
         catalog = normalize(table, mapping)
         if args.check:
