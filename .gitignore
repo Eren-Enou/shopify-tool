@@ -21,6 +21,9 @@ dist/
 !examples/*.csv
 !examples/*.xlsx
 
+# Comparison reports and personal mappings saved in the project folder
+/*.json
+
 # Secrets and editor files
 .env
 .env.*
