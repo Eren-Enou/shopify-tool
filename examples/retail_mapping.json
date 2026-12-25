@@ -1,0 +1,7 @@
+{
+  "currency": "USD",
+  "fields": {
+    "sku": "SKU",
+    "retail_price": "Price"
+  }
+}

@@ -89,3 +89,77 @@ def test_errors_are_messages_not_tracebacks(imported):
     assert "does not belong" in imported(
         "compare", "--supplier", "other", "--old", 1, "--new", 2, code=1
     )
+
+
+@pytest.fixture
+def profiled(run):
+    """Both example catalogs imported with the saved mapping only."""
+    run("add-supplier", "northwind", "Northwind Home")
+    run("save-mapping", "--supplier", "northwind", "--mapping", EXAMPLES / "mapping.json")
+    for path in (JANUARY, FEBRUARY):
+        run("import", path, "--supplier", "northwind")
+    return run
+
+
+ANALYZE = (
+    *("analyze", "--supplier", "northwind", "--retail", EXAMPLES / "retail_prices.csv"),
+    *("--retail-mapping", EXAMPLES / "retail_mapping.json"),
+)
+
+
+def test_example_profitability(profiled, tmp_path):
+    report = tmp_path / "report.json"
+    output = profiled(*ANALYZE, "--target-margin", 40, "--json", report)
+    data = json.loads(report.read_text(encoding="utf-8"))["profitability"]
+    assert data["groups"] == {
+        "newly_below_target": ["00101"],
+        "below_target": ["00101", "00103", "CN-310"],
+        "negative_profit": ["CN-310"],
+        "deteriorated": ["00101", "TX-400"],
+        "improved": ["00102"],
+        "cannot_evaluate": ["00105", "GL-201", "GL-202"],
+        "not_in_latest": ["00104", "CN-311"],
+    }
+    products = {p["sku"]: p for p in data["products"]}
+    assert products["TX-400"]["current_gross_margin_percent"] == "40.00"  # exactly on target
+    assert products["TX-400"]["margin_status"] == "on_target"
+    assert products["00105"]["minimum_retail_price_for_target"] == "11.34"
+    assert data["unmatched_retail_skus"] == ["OLD-900"]
+    assert "00101 | margin 43.75% -> 38.13% | profit 3.05 at 8.00" in output
+
+
+def test_saved_mapping_can_be_edited_and_reused(profiled, tmp_path):
+    edited = tmp_path / "edited.json"
+    profiled("show-mapping", "--supplier", "northwind", "--output", edited)
+    data = json.loads(edited.read_text(encoding="utf-8"))
+    assert data["fields"]["sku"] == "Item No."
+    data["fields"]["cost"] = "Net Price"
+    edited.write_text(json.dumps(data), encoding="utf-8")
+    profiled("save-mapping", "--supplier", "northwind", "--mapping", edited)
+
+    # The mapping now expects a column these files lack: --check says so before importing.
+    error = profiled("import", JANUARY, "--supplier", "northwind", "--check", code=1)
+    assert "'Net Price' (for cost) was not found" in error
+    # History still compares as before.
+    assert "4.50 -> 4.95" in profiled("compare", "--supplier", "northwind")
+
+
+def test_invalid_mapping_does_not_replace_the_saved_one(profiled, tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"currency": "USD", "fields": {"sku": "A"}}')
+    error = profiled("save-mapping", "--supplier", "northwind", "--mapping", bad, code=1)
+    assert "must include: cost" in error
+    assert "Item No." in profiled("show-mapping", "--supplier", "northwind")
+
+
+def test_import_without_any_mapping_is_explained(run):
+    run("add-supplier", "northwind", "Northwind Home")
+    assert "no saved column mapping" in run("import", JANUARY, "--supplier", "northwind", code=1)
+
+
+def test_analysis_errors(profiled, tmp_path):
+    cad = tmp_path / "cad.json"
+    assert "use 40 for 40%" in profiled(*ANALYZE, "--target-margin", "0.4", code=1)
+    cad.write_text('{"currency": "CAD", "fields": {"sku": "SKU", "retail_price": "Price"}}')
+    args = (*ANALYZE[:-1], cad, "--target-margin", 40)
+    assert "retail prices are in CAD" in profiled(*args, code=1)

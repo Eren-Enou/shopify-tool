@@ -10,9 +10,11 @@ from pathlib import Path
 
 from .compare import Change, Comparison, ProductChange, compare
 from .ingest import read_table
-from .mapping import Mapping, load_mapping
+from .mapping import Mapping, RetailMapping, load_mapping
 from .model import CatalogError, Issue, Severity, Supplier
 from .normalize import normalize
+from .pricing import Profitability, ProfitabilityReport, analyze, parse_target_margin, round_points
+from .retail import read_retail_prices
 from .store import Store
 
 HEADINGS = {
@@ -88,6 +90,16 @@ def _parser() -> argparse.ArgumentParser:
     cmd.add_argument("--new", type=int, help="snapshot number")
     cmd.add_argument("--json", type=Path, help="also write the full result to a new JSON file")
     cmd.set_defaults(run=_compare)
+
+    cmd = commands.add_parser("analyze", help="compare two snapshots and check gross margins")
+    cmd.add_argument("--supplier", required=True)
+    cmd.add_argument("--retail", required=True, type=Path, help="CSV or XLSX of your own prices")
+    cmd.add_argument("--retail-mapping", required=True, type=Path, help="JSON column mapping")
+    cmd.add_argument("--target-margin", required=True, help="percentage, such as 40")
+    cmd.add_argument("--old", type=int, help="snapshot number")
+    cmd.add_argument("--new", type=int, help="snapshot number")
+    cmd.add_argument("--json", type=Path, help="also write the full result to a new JSON file")
+    cmd.set_defaults(run=_analyze)
     return parser
 
 
@@ -164,7 +176,7 @@ def _issues(args) -> None:
         _print_issues(store.issues(args.snapshot))
 
 
-def _compare(args) -> None:
+def _compare_snapshots(args) -> Comparison:
     if (args.old is None) != (args.new is None):
         raise CatalogError("Give both --old and --new, or neither to compare the last two.")
     with Store(args.db) as store:
@@ -180,11 +192,30 @@ def _compare(args) -> None:
     for snapshot in (old, new):
         if snapshot.supplier != supplier:
             raise CatalogError(f"Snapshot {snapshot.id} does not belong to {supplier.name}.")
-    result = compare(old, new)
+    return compare(old, new)
+
+
+def _compare(args) -> None:
+    result = _compare_snapshots(args)
     _print_comparison(result)
-    if args.json:
-        _write_new_file(args.json, json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
-        print(f"\nFull result written to {args.json}")
+    _write_result(args.json, result)
+
+
+def _analyze(args) -> None:
+    target = parse_target_margin(args.target_margin)
+    mapping = load_mapping(args.retail_mapping, RetailMapping)
+    comparison = _compare_snapshots(args)
+    retail = read_retail_prices(args.retail, mapping, comparison.new.supplier)
+    report = analyze(comparison, retail, target)
+    _print_comparison(comparison)
+    _print_profitability(report)
+    _write_result(args.json, report)
+
+
+def _write_result(path: Path | None, result: Comparison | ProfitabilityReport) -> None:
+    if path:
+        _write_new_file(path, json.dumps(result.to_dict(), indent=2, ensure_ascii=False))
+        print(f"\nFull result written to {path}")
 
 
 def _write_new_file(path: Path, text: str) -> None:
@@ -247,6 +278,43 @@ def _describe(item: ProductChange) -> str:
     if item.changed_fields:
         parts.append(f"changed: {', '.join(item.changed_fields)}")
     parts.extend(item.notes)
+    return " | ".join(parts)
+
+
+MARGIN_HEADINGS = {
+    "newly_below_target": "Newly below target margin",
+    "below_target": "All products below target margin",
+    "negative_profit": "Negative gross profit",
+    "deteriorated": "Gross profit per unit went down",
+    "improved": "Gross profit per unit went up",
+    "cannot_evaluate": "Margin could not be evaluated",
+    "not_in_latest": "Not in the latest catalog, so no current margin",
+}
+
+
+def _print_profitability(report: ProfitabilityReport) -> None:
+    target = f"{(report.target_margin * 100).normalize():f}"
+    print(f"\nGross margin against {report.retail.source_name}, target {target}%")
+    print("(retail price minus wholesale cost; excludes shipping, fees, taxes and overhead)\n")
+    for key, items in report.groups().items():
+        print(f"{MARGIN_HEADINGS[key]}: {len(items)}")
+        for item in items:
+            print(f"  {_describe_margin(item)}")
+    if report.unmatched_retail_skus:
+        print(f"Retail SKUs in neither catalog: {', '.join(report.unmatched_retail_skus)}")
+    print("\nRetail price file: ", end="")
+    _print_issues(report.retail.issues, limit=20)
+
+
+def _describe_margin(item: Profitability) -> str:
+    parts = [item.product.sku]
+    if item.current_margin is not None:
+        before = "?" if item.previous_margin is None else round_points(item.previous_margin * 100)
+        parts.append(f"margin {before}% -> {round_points(item.current_margin * 100)}%")
+        parts.append(f"profit {item.current_profit} at {item.retail_price}")
+    if item.minimum_retail_price is not None:
+        parts.append(f"minimum price for target {item.minimum_retail_price}")
+    parts.extend(item.reasons)
     return " | ".join(parts)
 
 
