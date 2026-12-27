@@ -16,7 +16,9 @@ Read `PROJECT_PLAN.md` for scope and status. Setup and commands are in `README.m
 | `compare.py` | Two snapshots to a structured result |
 | `retail.py` | Merchant price file to retail prices plus issues |
 | `pricing.py` | Comparison and retail prices to gross margin analysis |
-| `cli.py` | Presentation only; the desktop interface will sit beside it |
+| `workflow.py` | Steps shared by the command line and the desktop interface |
+| `cli.py` | Command line. Presentation only |
+| `gui/` | Tkinter interface. Presentation only: `app.py`, `dialogs.py`, and `table.py` without Tk |
 
 Exports go in `export_*.py` when they are built. Keep Shopify details
 out of the other modules.
@@ -32,8 +34,11 @@ out of the other modules.
 - Unknown is not zero. When a cost or retail price is missing or ambiguous, return `None` with a
   reason and an `unknown` or `needs_review` status.
 - Comparison status and margin status are separate. Say "gross margin", never "net profit".
+- In `gui/`, slow work goes through `App.run`. The background function must not refer to widgets:
+  freeing a Tk object off the main thread can freeze the application.
 - A schema change needs a new `SCHEMA_VERSION` and a new step in `MIGRATIONS`; never edit a released
-  step. `tests/data/schema_v1.sql` is a real version 1 database: keep it, and add one per version.
+  step. The files in `tests/data/` are real databases of earlier versions: keep them, and add one per
+  released version.
 - No network access, accounts, paid APIs or telemetry. New dependencies need a permissive license.
 - Only synthetic catalogs may be committed, and only in `examples/`.
 - Do not add an open-source license without the owner's approval.

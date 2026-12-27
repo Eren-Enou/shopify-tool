@@ -14,8 +14,8 @@ insight are worth paying for, compared with a spreadsheet or a one-off converter
 | 3–4 | Mapping, normalization and saved supplier profiles | Done |
 | 5–6 | Snapshots and comparison | Done |
 | 7–8 | Retail price import, margins, target margin | Done |
-| 9–10 | Desktop interface | Next |
-| 11 | Comparison report and Shopify new-product export | |
+| 9–10 | Desktop interface | Done, with an early packaged build |
+| 11 | Comparison report and Shopify new-product export | Next |
 | 12 | Reliability, including real supplier files | |
 | 13 | Windows packaging and clean-machine test | |
 | 14 | Release preparation and demonstration | |
@@ -35,12 +35,13 @@ insight are worth paying for, compared with a spreadsheet or a one-off converter
 
 Shopify export, then report formats beyond one, then comparing snapshots other than the last two.
 
-## Requirements found for the desktop interface
+## Known gaps after the desktop milestone
 
-- Show the columns of a chosen file so that users can build a mapping without editing JSON.
-- Remember the retail price mapping and target margin; only supplier mappings are saved today.
-- Show margins for a supplier's first catalog. `analyze` currently needs two snapshots.
-- Choose a default database location in the user's profile and a way to back it up.
+- An imported catalog cannot be removed. A file imported for the wrong supplier can only be avoided
+  by choosing other catalogs to compare.
+- Restoring a backup is a manual file copy.
+- The packaged build has only run on the development machine.
+- A release must include the license notices of Python, Tcl/Tk and `openpyxl`.
 
 ## Technology decision (2026-12-25)
 
@@ -52,6 +53,10 @@ unmaintained research preview whose README asks people not to use it in producti
 x86-64 Linux, and it has no package registry. We would have to write or port the spreadsheet,
 database, interface and packaging parts ourselves. Revisit if a maintained, Windows-capable
 release appears.
+
+**Desktop interface: Tkinter** (2026-12-26). It ships with Python under a permissive license and keeps
+the packaged application near 36 MB. PySide6 looks more modern but is LGPL, which adds obligations to
+a commercial release. **Packaging: PyInstaller**, whose license allows commercial applications.
 
 ## Open decisions for the owner
 

@@ -5,8 +5,8 @@ two versions: new and missing products, cost changes, changed product informatio
 need attention. With your own retail prices it also shows which products fall below a target gross
 margin. It works offline, needs no account, and never modifies imported files.
 
-**Status:** the processing engine works from the command line. There is no graphical interface,
-Shopify export or Windows installer yet. See [PROJECT_PLAN.md](PROJECT_PLAN.md).
+**Status:** the desktop interface covers import, comparison and margins, and an early Windows build
+can be made. There is no report or Shopify export and no installer yet. See [PROJECT_PLAN.md](PROJECT_PLAN.md).
 
 ## Install
 
@@ -19,7 +19,33 @@ python -m venv .venv
 
 With [uv](https://docs.astral.sh/uv/), `uv sync --extra dev` does the same with locked versions.
 
-## Try the example
+## Desktop application
+
+```powershell
+.venv\Scripts\catalog-intel-gui
+```
+
+1. **Add supplier**, then **Import catalog** and match the file's columns once. Later files from that
+   supplier use the same columns and go straight to the review.
+2. Review any problems, then import. Nothing is saved before that.
+3. **Your retail prices** adds gross margins. The app remembers the file's location, its columns and
+   the target margin for each supplier, and reads the file again each time.
+
+History is kept in `%LOCALAPPDATA%\CatalogIntel\catalogs.db`; `--db PATH` selects another file. Use
+*File > Back up history* for a copy. To restore one, close the application and put the copy in place
+of that file.
+
+### Build the Windows application
+
+```powershell
+.venv\Scripts\python -m pip install -e ".[build]"
+powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+```
+
+This creates `dist\CatalogIntel`, which runs without Python. Copy the whole folder, not only the
+`.exe`. The build is not signed, so Windows may warn about it.
+
+## Try the example on the command line
 
 The files in `examples/` are synthetic. The database is created in the current folder.
 
@@ -57,7 +83,7 @@ again. Snapshots keep the mapping they were imported with.
 
 `analyze` needs a CSV or XLSX file with your own selling prices and a mapping with two fields, `sku`
 and `retail_price` (see [examples/retail_mapping.json](examples/retail_mapping.json)). The file is
-read for that analysis only and is not stored.
+read for each analysis and its prices are not stored.
 
 - Gross profit = retail price − wholesale cost. Gross margin = gross profit ÷ retail price.
 - Minimum price for the target = wholesale cost ÷ (1 − target margin), rounded up to the currency's
@@ -67,6 +93,7 @@ read for that analysis only and is not stored.
 - This is gross margin, not net profit. Shipping, transaction fees, taxes, overhead and other
   expenses are excluded. Use prices without sales tax or VAT if your costs exclude it.
 - The supplier's list price (MSRP) is never used as your price.
+- A supplier's first catalog shows margins too, without changes or an old margin.
 - SKUs must match exactly. The price file should cover only the chosen supplier's products: another
   supplier's product with an identical SKU cannot be told apart.
 - A missing or zero retail price, or a missing cost, gives `unknown`. A duplicated SKU or a zero cost
