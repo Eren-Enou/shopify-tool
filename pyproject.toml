@@ -13,9 +13,13 @@ dependencies = ["openpyxl>=3.1.5,<4"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.9"]
+build = ["pyinstaller>=6.11"]
 
 [project.scripts]
 catalog-intel = "catalog_intel.cli:main"
+
+[project.gui-scripts]
+catalog-intel-gui = "catalog_intel.gui.app:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/catalog_intel"]
