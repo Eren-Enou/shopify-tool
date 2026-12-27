@@ -7,6 +7,7 @@ import hashlib
 import io
 import re
 import zipfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from pathlib import Path
@@ -15,7 +16,7 @@ from typing import NamedTuple
 import openpyxl
 from openpyxl.utils.exceptions import InvalidFileException
 
-from .mapping import Mapping
+from .mapping import FileLayout, Mapping
 from .model import CatalogError, Issue, IssueCode, Severity
 
 DELIMITERS = (",", ";", "\t", "|")
@@ -45,35 +46,30 @@ class SourceTable:
     issues: tuple[Issue, ...] = ()
 
 
-def read_table(path: Path, mapping: Mapping) -> SourceTable:
-    try:
-        data = path.read_bytes()
-    except OSError as exc:
-        raise CatalogError(f"Could not read '{path}': {exc.strerror}.") from exc
-    if not data:
-        raise CatalogError(f"'{path.name}' is empty.")
+def read_table(path: Path, layout: FileLayout | Mapping) -> SourceTable:
+    data = _read_bytes(path)
 
     issues: list[Issue] = []
     suffix = path.suffix.lower()
     if suffix == ".csv":
-        rows = _read_csv(data, path.name, mapping, issues)
+        rows = _read_csv(data, path.name, layout, issues)
     elif suffix == ".xlsx":
-        rows = _read_xlsx(data, path.name, mapping)
+        rows = _read_xlsx(data, path.name, layout)
     else:
         raise CatalogError(
             f"'{path.name}' is not a supported file type. Save it as .xlsx or .csv and try again."
         )
 
-    header = next((r for r in rows if r.number == mapping.header_row), None)
+    header = next((r for r in rows if r.number == layout.header_row), None)
     if header is None or not any(c.text.strip() for c in header.cells):
-        raise CatalogError(f"No column headers were found on row {mapping.header_row}.")
+        raise CatalogError(f"No column headers were found on row {layout.header_row}.")
     headers = [c.text.strip() for c in header.cells]
     while not headers[-1]:
         headers.pop()
 
     body, blank = [], 0
     for row in rows:
-        if row.number <= mapping.header_row:
+        if row.number <= layout.header_row:
             continue
         if any(c.text.strip() or c.kind == "formula" for c in row.cells):
             body.append(row)
@@ -89,6 +85,16 @@ def read_table(path: Path, mapping: Mapping) -> SourceTable:
         blank,
         tuple(issues),
     )
+
+
+def _read_bytes(path: Path) -> bytes:
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise CatalogError(f"Could not read '{path}': {exc.strerror}.") from exc
+    if not data:
+        raise CatalogError(f"'{path.name}' is empty.")
+    return data
 
 
 def _decode(data: bytes, name: str, encoding: str | None, issues: list[Issue]) -> str:
@@ -116,11 +122,11 @@ def _decode(data: bytes, name: str, encoding: str | None, issues: list[Issue]) -
         raise CatalogError(f"'{name}' could not be read as {encoding} text.") from exc
 
 
-def _read_csv(data: bytes, name: str, mapping: Mapping, issues: list[Issue]) -> list[SourceRow]:
-    text = _decode(data, name, mapping.encoding, issues)
+def _read_csv(data: bytes, name: str, layout: FileLayout, issues: list[Issue]) -> list[SourceRow]:
+    text = _decode(data, name, layout.encoding, issues)
     if "\0" in text:
         raise CatalogError(f"'{name}' does not look like a text CSV file.")
-    delimiter = mapping.delimiter or _detect_delimiter(text, mapping.header_row, name)
+    delimiter = layout.delimiter or _detect_delimiter(text, layout.header_row, name)
     # strict: an unclosed quote must fail loudly instead of swallowing the rows after it.
     reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
     rows = []
@@ -150,25 +156,30 @@ def _detect_delimiter(text: str, header_row: int, name: str) -> str:
     return found[0] if found else ","
 
 
-def _read_xlsx(data: bytes, name: str, mapping: Mapping) -> list[SourceRow]:
-    books = []
-    try:
-        # Two views of the same file: saved results, and formulas, so that a formula
-        # without a saved result is reported instead of looking like an empty cell.
-        for data_only in (True, False):
-            books.append(
-                openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=data_only)
-            )
-        values, formulas = books
-        sheet = _choose_sheet(values, mapping.sheet, name)
+def _read_xlsx(data: bytes, name: str, layout: FileLayout) -> list[SourceRow]:
+    # Two views of the same file: saved results, and formulas, so that a formula
+    # without a saved result is reported instead of looking like an empty cell.
+    with _workbook(data, name) as values, _workbook(data, name, formulas=True) as formulas:
+        sheet = _choose_sheet(values, layout.sheet, name)
         rows = []
         pairs = zip(_iter_rows(values[sheet]), _iter_rows(formulas[sheet]), strict=True)
         for number, (value_row, formula_row) in enumerate(pairs, start=1):
             cells = tuple(_convert(v, f) for v, f in zip(value_row, formula_row, strict=True))
             rows.append(SourceRow(number, cells))
         return rows
-    except CatalogError:
-        raise
+
+
+def sheets_with_data(path: Path) -> tuple[str, ...]:
+    with _workbook(_read_bytes(path), path.name) as book:
+        return tuple(_filled_sheets(book))
+
+
+@contextmanager
+def _workbook(data: bytes, name: str, formulas: bool = False):
+    book = None
+    try:
+        book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=not formulas)
+        yield book
     except (
         InvalidFileException,
         zipfile.BadZipFile,
@@ -184,13 +195,21 @@ def _read_xlsx(data: bytes, name: str, mapping: Mapping) -> list[SourceRow]:
             "password protected. Open it in Excel and save a new .xlsx copy."
         ) from exc
     finally:
-        for book in books:
+        if book is not None:
             book.close()
 
 
 def _iter_rows(sheet):
     sheet.reset_dimensions()  # some exporters write a wrong size, which would hide rows
     return sheet.iter_rows()
+
+
+def _filled_sheets(book) -> list[str]:
+    return [
+        ws.title
+        for ws in book.worksheets
+        if any(cell.value is not None for row in _iter_rows(ws) for cell in row)
+    ]
 
 
 def _choose_sheet(book, wanted: str | None, name: str) -> str:
@@ -201,11 +220,7 @@ def _choose_sheet(book, wanted: str | None, name: str) -> str:
                 f"Sheet '{wanted}' was not found in '{name}'. Sheets: {', '.join(titles)}."
             )
         return wanted
-    filled = [
-        ws.title
-        for ws in book.worksheets
-        if any(cell.value is not None for row in _iter_rows(ws) for cell in row)
-    ]
+    filled = _filled_sheets(book)
     if not filled:
         raise CatalogError(f"'{name}' has no data.")
     if len(filled) > 1:

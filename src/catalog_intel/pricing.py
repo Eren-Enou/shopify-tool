@@ -128,16 +128,20 @@ def parse_target_margin(text: str) -> Decimal:
     return _check_target(percent / 100)
 
 
+def currency_unit(currency: str) -> Decimal:
+    """Smallest amount the currency can express."""
+    if currency in WHOLE_UNIT_CURRENCIES:
+        return Decimal(1)
+    if currency in THREE_DECIMAL_CURRENCIES:
+        return Decimal("0.001")
+    return Decimal("0.01")
+
+
 def minimum_retail_price(cost: Decimal, target_margin: Decimal, currency: str) -> Decimal:
     """Lowest price that reaches the target, rounded up so that rounding never misses it."""
-    if currency in WHOLE_UNIT_CURRENCIES:
-        unit = Decimal(1)
-    elif currency in THREE_DECIMAL_CURRENCIES:
-        unit = Decimal("0.001")
-    else:
-        unit = Decimal("0.01")
     with localcontext(prec=50):
-        return (cost / (1 - _check_target(target_margin))).quantize(unit, ROUND_CEILING)
+        price = cost / (1 - _check_target(target_margin))
+        return price.quantize(currency_unit(currency), ROUND_CEILING)
 
 
 def analyze(

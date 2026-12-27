@@ -82,7 +82,7 @@ def test_issues_and_history_are_available_later(imported):
 
 def test_errors_are_messages_not_tracebacks(imported):
     imported("add-supplier", "other", "Other")
-    assert "at least two" in imported("compare", "--supplier", "other", code=1)
+    assert "no imported catalogs" in imported("compare", "--supplier", "other", code=1)
     assert "both --old and --new" in imported(
         "compare", "--supplier", "northwind", "--old", 1, code=1
     )

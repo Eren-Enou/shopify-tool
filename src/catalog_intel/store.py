@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sqlite3
-from dataclasses import astuple
+from dataclasses import astuple, dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
-from .mapping import Mapping
+from .mapping import Mapping, RetailMapping
 from .model import (
     CatalogError,
     CatalogRecord,
@@ -22,7 +23,7 @@ from .model import (
     Supplier,
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # Prices are stored as text so that decimals stay exact.
 SCHEMA_V1 = """
@@ -85,6 +86,15 @@ CREATE TABLE supplier_profile (
     updated_at TEXT NOT NULL
 );
 """,
+    """
+CREATE TABLE supplier_retail (
+    supplier_id INTEGER PRIMARY KEY REFERENCES supplier(id),
+    mapping_json TEXT NOT NULL,
+    source_path TEXT NOT NULL,
+    target_margin TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+""",
 )
 
 SNAPSHOT_QUERY = """
@@ -92,6 +102,15 @@ SELECT s.id, s.imported_at, s.source_name, s.source_sha256, s.currency, s.mappin
        s.record_count, p.id AS supplier_id, p.code, p.name
 FROM snapshot s JOIN supplier p ON p.id = s.supplier_id
 """
+
+
+@dataclass(frozen=True)
+class RetailSettings:
+    """Where a supplier's retail prices come from. The prices themselves are not stored."""
+
+    mapping: RetailMapping
+    path: str
+    target_margin: Decimal
 
 
 class Store:
@@ -177,6 +196,45 @@ class Store:
             "SELECT mapping_json FROM supplier_profile WHERE supplier_id = ?", (supplier.id,)
         ).fetchone()
         return None if row is None else Mapping.from_dict(json.loads(row["mapping_json"]))
+
+    def save_retail_settings(self, supplier: Supplier, settings: RetailSettings) -> None:
+        with self._db:
+            self._db.execute(
+                "INSERT OR REPLACE INTO supplier_retail VALUES (?, ?, ?, ?, ?)",
+                (
+                    supplier.id,
+                    settings.mapping.to_json(),
+                    settings.path,
+                    str(settings.target_margin),
+                    _now(),
+                ),
+            )
+
+    def retail_settings(self, supplier: Supplier) -> RetailSettings | None:
+        row = self._db.execute(
+            "SELECT * FROM supplier_retail WHERE supplier_id = ?", (supplier.id,)
+        ).fetchone()
+        if row is None:
+            return None
+        mapping = RetailMapping.from_dict(json.loads(row["mapping_json"]))
+        return RetailSettings(mapping, row["source_path"], Decimal(row["target_margin"]))
+
+    def backup(self, path: Path) -> None:
+        """Write a complete copy of the history to `path`, replacing a file already there."""
+        live = self._db.execute("PRAGMA database_list").fetchone()["file"]
+        if path.exists() and live and os.path.samefile(path, live):
+            raise CatalogError("Choose a different file: this is the catalog history in use.")
+        partial = path.with_name(path.name + ".partial")
+        try:
+            copy = sqlite3.connect(partial)
+            try:
+                self._db.backup(copy)
+            finally:
+                copy.close()
+            partial.replace(path)  # an earlier backup survives until the new one is complete
+        except (OSError, sqlite3.Error) as exc:
+            partial.unlink(missing_ok=True)
+            raise CatalogError(f"The backup could not be written to '{path}': {exc}.") from exc
 
     def add_snapshot(
         self,

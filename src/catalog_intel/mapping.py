@@ -16,6 +16,16 @@ from .model import CANONICAL_FIELDS, REQUIRED_FIELDS, CatalogError
 
 
 @dataclass(frozen=True)
+class FileLayout:
+    """How to read a file, before its columns have been mapped."""
+
+    header_row: int = 1
+    sheet: str | None = None
+    delimiter: str | None = None
+    encoding: str | None = None
+
+
+@dataclass(frozen=True)
 class Mapping:
     REQUIRED: ClassVar[tuple[str, ...]] = REQUIRED_FIELDS
     AVAILABLE: ClassVar[tuple[str, ...]] = CANONICAL_FIELDS
@@ -58,6 +68,10 @@ class Mapping:
                 raise CatalogError(f"Mapping '{option}' must be text.")
         if self.delimiter is not None and (len(self.delimiter) != 1 or self.delimiter in '"\r\n'):
             raise CatalogError("Mapping 'delimiter' must be a single character.")
+
+    @property
+    def layout(self) -> FileLayout:
+        return FileLayout(self.header_row, self.sheet, self.delimiter, self.encoding)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), sort_keys=True, ensure_ascii=False)

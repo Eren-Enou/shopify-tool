@@ -8,7 +8,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from .compare import Change, Comparison, ProductChange, compare
+from .compare import Change, Comparison, ProductChange
 from .ingest import read_table
 from .mapping import Mapping, RetailMapping, load_mapping
 from .model import CatalogError, Issue, Severity, Supplier
@@ -16,6 +16,7 @@ from .normalize import normalize
 from .pricing import Profitability, ProfitabilityReport, analyze, parse_target_margin, round_points
 from .retail import read_retail_prices
 from .store import Store
+from .workflow import load_comparison
 
 HEADINGS = {
     Change.NEW: "New products",
@@ -91,7 +92,9 @@ def _parser() -> argparse.ArgumentParser:
     cmd.add_argument("--json", type=Path, help="also write the full result to a new JSON file")
     cmd.set_defaults(run=_compare)
 
-    cmd = commands.add_parser("analyze", help="compare two snapshots and check gross margins")
+    cmd = commands.add_parser(
+        "analyze", help="check gross margins, and changes since the last catalog"
+    )
     cmd.add_argument("--supplier", required=True)
     cmd.add_argument("--retail", required=True, type=Path, help="CSV or XLSX of your own prices")
     cmd.add_argument("--retail-mapping", required=True, type=Path, help="JSON column mapping")
@@ -176,23 +179,15 @@ def _issues(args) -> None:
         _print_issues(store.issues(args.snapshot))
 
 
-def _compare_snapshots(args) -> Comparison:
+def _compare_snapshots(args, *, allow_first: bool = False) -> Comparison:
     if (args.old is None) != (args.new is None):
         raise CatalogError("Give both --old and --new, or neither to compare the last two.")
     with Store(args.db) as store:
         supplier = store.supplier(args.supplier)
-        if args.old is None:
-            snapshots = store.snapshots(supplier)
-            if len(snapshots) < 2:
-                raise CatalogError(f"{supplier.name} needs at least two snapshots to compare.")
-            old_id, new_id = (s.id for s in snapshots[-2:])
-        else:
-            old_id, new_id = args.old, args.new
-        old, new = store.snapshot(old_id), store.snapshot(new_id)
-    for snapshot in (old, new):
-        if snapshot.supplier != supplier:
-            raise CatalogError(f"Snapshot {snapshot.id} does not belong to {supplier.name}.")
-    return compare(old, new)
+        comparison = load_comparison(store, supplier, args.old, args.new)
+    if comparison.old is None and not allow_first:
+        raise CatalogError(f"{supplier.name} needs at least two snapshots to compare.")
+    return comparison
 
 
 def _compare(args) -> None:
@@ -204,7 +199,7 @@ def _compare(args) -> None:
 def _analyze(args) -> None:
     target = parse_target_margin(args.target_margin)
     mapping = load_mapping(args.retail_mapping, RetailMapping)
-    comparison = _compare_snapshots(args)
+    comparison = _compare_snapshots(args, allow_first=True)
     retail = read_retail_prices(args.retail, mapping, comparison.new.supplier)
     report = analyze(comparison, retail, target)
     _print_comparison(comparison)
@@ -245,10 +240,13 @@ def _print_issues(issues: list[Issue] | tuple[Issue, ...], limit: int | None = N
 
 def _print_comparison(result: Comparison) -> None:
     old, new = result.old, result.new
-    print(f"{new.supplier.name}: snapshot {old.id} ({old.source_name}) -> ", end="")
+    earlier = f"snapshot {old.id} ({old.source_name}) -> " if old else "first catalog, "
+    print(f"{new.supplier.name}: {earlier}", end="")
     print(f"snapshot {new.id} ({new.source_name}), costs in {new.currency}\n")
     unreadable = sum(r.sku is None for r in new.records)
-    for change, heading in HEADINGS.items():
+    if old is None:
+        print(f"Products: {len(result.changes)}. There is no earlier catalog to compare with.")
+    for change, heading in HEADINGS.items() if old else ():
         items = result.of(change)
         print(f"{heading}: {len(items)}")
         if change is not Change.UNCHANGED:

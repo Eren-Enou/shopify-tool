@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
@@ -18,6 +18,7 @@ class Change(StrEnum):
     COST_DECREASE = "cost_decrease"
     INFO_CHANGED = "info_changed"  # same cost, different product information
     UNCHANGED = "unchanged"
+    NO_HISTORY = "no_history"  # first catalog, so there is nothing to compare with
     NEEDS_REVIEW = "needs_review"  # in both files, but duplicated or without a usable cost
 
 
@@ -62,7 +63,7 @@ class IdentifierProblem:
 
 @dataclass(frozen=True)
 class Comparison:
-    old: Snapshot
+    old: Snapshot | None  # None for a supplier's first catalog
     new: Snapshot
     changes: tuple[ProductChange, ...]
     identifier_problems: tuple[IdentifierProblem, ...]
@@ -78,7 +79,7 @@ class Comparison:
         return {
             "supplier": {"code": self.new.supplier.code, "name": self.new.supplier.name},
             "currency": self.new.currency,
-            "old_snapshot": _snapshot_dict(self.old),
+            "old_snapshot": None if self.old is None else _snapshot_dict(self.old),
             "new_snapshot": _snapshot_dict(self.new),
             "counts": self.counts(),
             "changes": [
@@ -136,6 +137,16 @@ def compare(old: Snapshot, new: Snapshot) -> Comparison:
     )
 
 
+def first_catalog(new: Snapshot) -> Comparison:
+    """A catalog on its own. Its products are not called new, as there is no earlier catalog."""
+    by_sku = _by_sku(new)
+    changes = []
+    for sku in sorted(by_sku):
+        product = _classify(sku, (), tuple(by_sku[sku]), ())
+        changes.append(replace(product, change=Change.NO_HISTORY))
+    return Comparison(None, new, tuple(changes), tuple(_problems(new, by_sku)))
+
+
 def _by_sku(snapshot: Snapshot) -> dict[str, list[CatalogRecord]]:
     result = defaultdict(list)
     for record in snapshot.records:
@@ -185,7 +196,7 @@ def _note_similar(changes: list[ProductChange]) -> list[ProductChange]:
             other = Change.MISSING if c.change is Change.NEW else Change.NEW
             if similar := by_key[loose_key(c.sku)][other]:
                 note = f"may be the same product as {other.value} SKU {', '.join(similar)}"
-                c = ProductChange(c.sku, c.change, c.old_rows, c.new_rows, (), (*c.notes, note))
+                c = replace(c, notes=(*c.notes, note))
         result.append(c)
     return result
 

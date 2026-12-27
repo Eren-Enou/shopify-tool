@@ -3,17 +3,19 @@
 import json
 import sqlite3
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from catalog_intel.compare import compare
 from catalog_intel.ingest import read_table
+from catalog_intel.mapping import RetailMapping
 from catalog_intel.model import CatalogError
 from catalog_intel.normalize import normalize
-from catalog_intel.store import MIGRATIONS, SCHEMA_VERSION, Store
+from catalog_intel.store import MIGRATIONS, SCHEMA_VERSION, RetailSettings, Store
 
-V1_DUMP = Path(__file__).parent / "data" / "schema_v1.sql"
+DATA = Path(__file__).parent / "data"
 HISTORY = ("supplier", "snapshot", "record", "issue")
 
 
@@ -25,13 +27,16 @@ def dump(path, tables=HISTORY):
         db.close()
 
 
-@pytest.fixture
-def v1_path(tmp_path):
-    path = tmp_path / "old.db"
+def restore(dump_name, path):
     db = sqlite3.connect(path)
-    db.executescript(V1_DUMP.read_text(encoding="utf-8"))
+    db.executescript((DATA / dump_name).read_text(encoding="utf-8"))
     db.close()
     return path
+
+
+@pytest.fixture
+def v1_path(tmp_path):
+    return restore("schema_v1.sql", tmp_path / "old.db")
 
 
 def test_profile_is_saved_per_supplier_and_replaceable(tmp_path, mapping):
@@ -81,7 +86,8 @@ def test_version_1_database_is_upgraded_without_losing_history(v1_path, mapping)
         assert store.profile(northwind) == mapping
 
 
-def test_upgraded_and_new_databases_have_the_same_tables(v1_path, tmp_path):
+@pytest.mark.parametrize("version", ["v1", "v2"])
+def test_upgraded_and_new_databases_have_the_same_tables(version, tmp_path):
     def schema(path):
         Store(path).close()
         db = sqlite3.connect(path)
@@ -90,7 +96,8 @@ def test_upgraded_and_new_databases_have_the_same_tables(v1_path, tmp_path):
         db.close()
         return found
 
-    assert schema(v1_path) == schema(tmp_path / "new.db")
+    old = restore(f"schema_{version}.sql", tmp_path / "old.db")
+    assert schema(old) == schema(tmp_path / "new.db")
 
 
 def test_failed_upgrade_changes_nothing(v1_path, monkeypatch):
@@ -110,3 +117,39 @@ def test_newer_database_is_refused(tmp_path):
     db.close()
     with pytest.raises(CatalogError, match="newer version"):
         Store(path)
+
+
+def test_version_2_database_keeps_its_profiles_and_history(tmp_path):
+    path = restore("schema_v2.sql", tmp_path / "old.db")
+    tables = (*HISTORY, "supplier_profile")
+    before = dump(path, tables)
+    with Store(path) as store:
+        northwind = store.supplier("northwind")
+        assert store.profile(northwind).fields["sku"] == "Item No."
+        assert store.retail_settings(northwind) is None
+    assert dump(path, tables) == before
+
+
+def test_retail_settings_are_remembered(tmp_path):
+    mapping = RetailMapping(fields={"sku": "SKU", "retail_price": "Price"}, currency="USD")
+    settings = RetailSettings(mapping, "C:/prices.csv", Decimal("0.375"))
+    with Store(tmp_path / "a.db") as store:
+        acme, other = store.add_supplier("acme", "Acme"), store.add_supplier("other", "Other")
+        store.save_retail_settings(acme, settings)
+        assert store.retail_settings(acme) == settings
+        assert store.retail_settings(other) is None
+        store.save_retail_settings(acme, replace(settings, target_margin=Decimal("0.5")))
+        assert store.retail_settings(acme).target_margin == Decimal("0.5")
+
+
+def test_backup_is_a_complete_copy(tmp_path):
+    path, copy = restore("schema_v2.sql", tmp_path / "live.db"), tmp_path / "copy.db"
+    copy.write_text("an earlier backup")
+    with Store(path) as store:
+        with pytest.raises(CatalogError, match="history in use"):
+            store.backup(path)
+        with pytest.raises(CatalogError, match="could not be written"):
+            store.backup(tmp_path / "no such folder" / "copy.db")
+        store.backup(copy)
+    assert dump(copy) == dump(path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["copy.db", "live.db"]
