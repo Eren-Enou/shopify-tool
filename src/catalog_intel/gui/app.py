@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from ..export_report import write_report
 from ..ingest import SourceTable, read_table
 from ..mapping import Mapping, RetailMapping
 from ..model import CatalogError, NormalizedCatalog, Snapshot, Supplier
@@ -89,6 +90,7 @@ class App:
         file.add_command(label="Import catalog...", command=self.import_catalog)
         file.add_command(label="Your retail prices...", command=self.choose_retail)
         file.add_separator()
+        file.add_command(label="Export to Excel...", command=self.export)
         file.add_command(label="Back up history...", command=self.back_up)
         file.add_separator()
         file.add_command(label="Exit", command=self.close)
@@ -146,6 +148,8 @@ class App:
         ttk.Label(bar, textvariable=self.status).pack(side="left")
         self.problems_button = ttk.Button(bar, text="Problems", command=self.show_problems)
         self.problems_button.pack(side="right")
+        self.export_button = ttk.Button(bar, text="Export to Excel...", command=self.export)
+        self.export_button.pack(side="right", padx=8)
 
     def _results_area(self) -> None:
         # A fixed height, so that the table does not move when another product is selected.
@@ -282,6 +286,7 @@ class App:
         for box in (self.old_box, self.new_box):
             enable(box, chosen and len(self.snapshots) > 1)
         enable(self.problems_button, self.results is not None)
+        enable(self.export_button, idle and self.results is not None)
 
     # --- suppliers and snapshots ----------------------------------------------------------
 
@@ -512,9 +517,13 @@ class App:
             self.root.after_cancel(self._search_timer)
         self._search_timer = self.root.after(250, self.show_rows)
 
+    def visible(self) -> list[Row]:
+        key, descending = self.sort
+        return visible_rows(self.rows, self.current_filter(), self.search.get(), key, descending)
+
     def show_rows(self) -> None:
         key, descending = self.sort
-        shown = visible_rows(self.rows, self.current_filter(), self.search.get(), key, descending)
+        shown = self.visible()
         self.table.delete(*self.table.get_children())
         for row in shown:
             attention = "margin:below_target" in row.filters or "needs_review" in row.filters
@@ -580,6 +589,50 @@ class App:
             retail = self.results.report.retail
             sections.append((f"Your prices: {retail.source_name}", retail.issues))
         self.dialog = ProblemsDialog(self.root, sections)
+
+    def export(self) -> None:
+        """Save the products the table is showing, in the same order."""
+        results = self.results
+        if not results:
+            messagebox.showinfo(APP_NAME, "Import a catalog first.", parent=self.root)
+            return
+        skus = [row.cells["sku"] for row in self.visible()]
+        if not skus:
+            raise CatalogError("There are no products to export. Choose another filter or search.")
+        filters = [f for group in build_filters(self.rows, results) for f in group]
+        showing = next(f.label for f in filters if f.key == self.current_filter())
+        if search := self.search.get().strip():
+            showing += f', search "{search}"'
+        supplier = results.comparison.new.supplier
+        name = filedialog.asksaveasfilename(
+            parent=self.root,
+            title=f"Export {len(skus):,} products",
+            initialfile=f"{supplier.code}-report-{datetime.now():%Y-%m-%d}.xlsx",
+            defaultextension=".xlsx",
+            filetypes=[("Excel workbook", "*.xlsx")],
+        )
+        if not name:
+            return
+        path = Path(name)
+        settings = self.store.retail_settings(supplier)
+        sources = [Path(settings.path)] if settings else []
+
+        def done(_: object) -> None:
+            question = f"Report with {len(skus):,} products saved to:\n{path}\n\nOpen it now?"
+            if messagebox.askyesno(APP_NAME, question, parent=self.root):
+                try:
+                    os.startfile(path)
+                except OSError as exc:
+                    raise CatalogError(
+                        "The report was saved, but Windows could not open it. Is there a program "
+                        "for Excel files on this computer?"
+                    ) from exc
+
+        self.run(
+            "Writing the report...",
+            lambda: write_report(path, results, skus, showing, sources),
+            done,
+        )
 
     # --- other ----------------------------------------------------------------------------
 

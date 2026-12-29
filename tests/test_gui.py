@@ -5,6 +5,7 @@ import time
 import tkinter as tk
 from pathlib import Path
 
+import openpyxl
 import pytest
 
 from catalog_intel.gui import app as app_module
@@ -278,6 +279,32 @@ def test_suppliers_are_kept_apart(gui):
     gui.app.choose_supplier(gui.app.store.supplier("northwind-home"))
     gui.settle()
     assert len(gui.shown()) == 11
+
+
+def test_export_writes_what_the_table_shows(gui, tmp_path, monkeypatch):
+    path, questions, opened = tmp_path / "report.xlsx", [], []
+    monkeypatch.setattr(app_module.filedialog, "asksaveasfilename", lambda **_: str(path))
+    monkeypatch.setattr(
+        app_module.messagebox, "askyesno", lambda _t, text, **_: questions.append(text) or True
+    )
+    monkeypatch.setattr(app_module.os, "startfile", opened.append, raising=False)
+    assert gui.app.export_button.instate(["disabled"])
+    gui.import_both()
+    gui.choose_retail()
+    gui.filter("margin:below_target")
+    gui.app.sort_by("new_margin")
+    gui.app.search.set("s")  # export must not wait for the delayed search
+    gui.app.export_button.invoke()
+    gui.settle()
+    assert "2 products" in questions[0] and opened == [path]
+    book = openpyxl.load_workbook(path)
+    assert [r[0] for r in book["Products"].values] == ["SKU", "CN-310", "00101"]
+    summary = {r[0]: r[1] for r in book["Summary"].values}
+    assert summary["Products in this report"].endswith('Showing: All below target, search "s"')
+
+    gui.app.search.set("nothing like this")
+    gui.app.export_button.invoke()
+    assert "no products to export" in gui.messages.pop()
 
 
 def test_backup_and_unexpected_errors(gui, tmp_path, monkeypatch):
