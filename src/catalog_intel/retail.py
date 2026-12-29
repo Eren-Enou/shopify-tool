@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from . import shopify
 from .ingest import BLANK, read_table
 from .mapping import RetailMapping
 from .model import CatalogError, Issue, RetailPrice, RetailPriceList, Supplier
@@ -15,7 +16,11 @@ def read_retail_prices(path: Path, mapping: RetailMapping, supplier: Supplier) -
     columns = mapping.resolve(table.headers)
     issues = list(table.issues)
     prices = []
+    pictures = 0
     for row in table.rows:
+        if shopify.picture_row(table.headers, [c.text for c in row.cells]):
+            pictures += 1
+            continue
 
         def report(code, severity, message, field=None, number=row.number):
             issues.append(Issue(code, severity, message, number, field))
@@ -40,5 +45,11 @@ def read_retail_prices(path: Path, mapping: RetailMapping, supplier: Supplier) -
     check_repeated_skus(prices, issues)
     issues.sort(key=lambda i: i.row_number or 0)
     return RetailPriceList(
-        supplier, table.source_name, table.sha256, mapping.currency, tuple(prices), tuple(issues)
+        supplier,
+        table.source_name,
+        table.sha256,
+        mapping.currency,
+        tuple(prices),
+        tuple(issues),
+        pictures,
     )

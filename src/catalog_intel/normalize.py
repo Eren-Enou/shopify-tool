@@ -31,8 +31,11 @@ MONEY_CODES = {
 
 
 def loose_key(sku: str) -> str:
-    """Key for spotting SKUs that differ only by case or leading zeros. Never used to match."""
-    return sku.casefold().lstrip("0")
+    """Key for spotting SKUs that are written differently. Never used to match.
+
+    An apostrophe before a number is how some programs keep a spreadsheet from changing it.
+    """
+    return sku.casefold().lstrip("'").lstrip("0")
 
 
 def normalize(table: SourceTable, mapping: Mapping) -> NormalizedCatalog:
@@ -232,8 +235,8 @@ def check_repeated_skus(
     for similar in skus_by_loose_key.values():
         if len(similar) > 1:
             message = (
-                f"SKUs {', '.join(similar)} differ only by capitals or leading zeros. "
-                "They were kept as separate products."
+                f"SKUs {', '.join(similar)} differ only by capitals, leading zeros or an "
+                "apostrophe. They were kept as separate products."
             )
             row = rows_by_sku[similar[-1]][0]
             issues.append(Issue(IssueCode.SIMILAR_SKU, Severity.WARNING, message, row, "sku"))

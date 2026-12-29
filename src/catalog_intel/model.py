@@ -94,6 +94,7 @@ class RetailPriceList:
     currency: str
     prices: tuple[RetailPrice, ...]
     issues: tuple[Issue, ...]
+    picture_rows: int = 0  # rows of a Shopify file that hold a picture and no variant
 
 
 @dataclass(frozen=True)
