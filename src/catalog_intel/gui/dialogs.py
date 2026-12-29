@@ -10,11 +10,11 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from tkinter import ttk
 
+from ..describe import FIELD_LABELS
 from ..ingest import SourceTable
 from ..mapping import FileLayout, Mapping, RetailMapping
 from ..model import CatalogError, Issue, Severity
 from ..workflow import Preview, preview_file
-from .table import FIELD_LABELS
 
 NOT_USED = "(not used)"
 CHOOSE = "(choose a column)"

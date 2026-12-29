@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from ..compare import Change, ProductChange
-from ..pricing import MarginStatus, Profitability, currency_unit, round_points
+from ..describe import CHANGE_LABELS, GROUP_LABELS, MARGIN_LABELS, information_changes, notes
+from ..pricing import Profitability, currency_unit, round_points
 from ..workflow import Results
 
 
@@ -32,39 +33,6 @@ COLUMNS = (
     Column("minimum", "Price for target", 100, True),
 )
 
-CHANGE_LABELS = {
-    Change.NEW: "New",
-    Change.MISSING: "Not in latest file",
-    Change.COST_INCREASE: "Cost up",
-    Change.COST_DECREASE: "Cost down",
-    Change.INFO_CHANGED: "Details changed",
-    Change.NEEDS_REVIEW: "Needs review",
-    Change.UNCHANGED: "No change",
-    Change.NO_HISTORY: "First catalog",
-}
-MARGIN_LABELS = {
-    MarginStatus.ON_TARGET: "On target",
-    MarginStatus.BELOW_TARGET: "Below target",
-    MarginStatus.UNKNOWN: "Unknown",
-    MarginStatus.NEEDS_REVIEW: "Needs review",
-    MarginStatus.NOT_IN_LATEST: "Not in latest file",
-}
-GROUP_LABELS = {
-    "newly_below_target": "Newly below target",
-    "below_target": "All below target",
-    "negative_profit": "Sold below cost",
-    "deteriorated": "Profit per unit down",
-    "improved": "Profit per unit up",
-    "cannot_evaluate": "Margin unknown",
-}
-FIELD_LABELS = {
-    "name": "Product name",
-    "barcode": "Barcode",
-    "brand": "Brand",
-    "category": "Category",
-    "description": "Description",
-    "msrp": "Supplier list price (MSRP)",
-}
 ALL = "all"
 
 
@@ -204,20 +172,9 @@ def _details(p: ProductChange, m: Profitability | None, name: str, currency: str
         lines.append(
             f"Gross profit per unit at your price: {before}{money(m.current_profit, currency)} now"
         )
-    for field in p.changed_fields:
-        old, new = getattr(p.old_rows[0], field), getattr(p.new_rows[0], field)
-        lines.append(f"{FIELD_LABELS[field]}: {_shown(old)} to {_shown(new)}")
-    # Margin reasons repeat the comparison's notes on duplicates and costs, in more detail.
-    notes = [n for n in p.notes if not m or "same product" in n] + list(m.reasons if m else ())
-    lines += [note[0].upper() + note[1:] + "." for note in notes]
-    if p.change is Change.MISSING:
-        lines.append("This product is not in the latest file. It may not be discontinued.")
+    lines += [*information_changes(p), *notes(p, m)]
     for rows, label in ((p.old_rows, "earlier"), (p.new_rows, "latest")):
         if rows:
             numbers = ", ".join(str(r.row_number) for r in rows)
             lines.append(f"Row {numbers} in the {label} file.")
     return "\n".join(lines)
-
-
-def _shown(value: object) -> str:
-    return "(blank)" if value is None else f"{value}"
