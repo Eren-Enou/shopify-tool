@@ -107,3 +107,4 @@ class Snapshot:
     mapped_fields: tuple[str, ...]
     record_count: int
     records: tuple[CatalogRecord, ...] = field(default=(), repr=False)
+    archived_at: str | None = None  # left out of comparisons since then

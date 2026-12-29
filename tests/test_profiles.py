@@ -86,7 +86,7 @@ def test_version_1_database_is_upgraded_without_losing_history(v1_path, mapping)
         assert store.profile(northwind) == mapping
 
 
-@pytest.mark.parametrize("version", ["v1", "v2"])
+@pytest.mark.parametrize("version", ["v1", "v2", "v3"])
 def test_upgraded_and_new_databases_have_the_same_tables(version, tmp_path):
     def schema(path):
         Store(path).close()
@@ -152,4 +152,12 @@ def test_backup_is_a_complete_copy(tmp_path):
             store.backup(tmp_path / "no such folder" / "copy.db")
         store.backup(copy)
     assert dump(copy) == dump(path)
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["copy.db", "live.db"]
+    # Opening an older history first keeps a copy of it as it was.
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "copy.db",
+        "live-before-upgrade-from-v2.db",
+        "live.db",
+    ]
+    db = sqlite3.connect(tmp_path / "live-before-upgrade-from-v2.db")
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+    db.close()

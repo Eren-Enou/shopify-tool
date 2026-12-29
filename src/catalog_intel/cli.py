@@ -16,7 +16,7 @@ from .normalize import normalize
 from .pricing import Profitability, ProfitabilityReport, analyze, parse_target_margin, round_points
 from .retail import read_retail_prices
 from .store import Store
-from .workflow import load_comparison
+from .workflow import import_warnings, load_comparison
 
 HEADINGS = {
     Change.NEW: "New products",
@@ -81,6 +81,14 @@ def _parser() -> argparse.ArgumentParser:
     cmd.add_argument("--supplier", required=True)
     cmd.set_defaults(run=_snapshots)
 
+    for name, change, what in (
+        ("archive", Store.archive_snapshot, "leave a mistaken snapshot out of comparisons"),
+        ("unarchive", Store.unarchive_snapshot, "bring an archived snapshot back"),
+    ):
+        cmd = commands.add_parser(name, help=what)
+        cmd.add_argument("snapshot", type=int)
+        cmd.set_defaults(run=_archive, change=change, done=f"{name}d")
+
     cmd = commands.add_parser("issues", help="show every problem found in a snapshot")
     cmd.add_argument("snapshot", type=int)
     cmd.set_defaults(run=_issues)
@@ -144,6 +152,7 @@ def _import(args) -> None:
         mapping = load_mapping(args.mapping) if args.mapping else _saved_mapping(store, supplier)
         table = read_table(args.file, mapping)
         catalog = normalize(table, mapping)
+        warnings = import_warnings(store, supplier, table.sha256, mapping.currency, catalog)
         if args.check:
             print(f"Checked {table.source_name}: {len(catalog.records)} rows. Nothing was saved.")
         else:
@@ -159,6 +168,8 @@ def _import(args) -> None:
                 f"Saved snapshot {snapshot.id} for {supplier.name}: "
                 f"{snapshot.record_count} rows from {snapshot.source_name}."
             )
+    for warning in warnings:
+        print(f"Warning: {warning}")
     if catalog.blank_rows:
         print(f"Skipped {catalog.blank_rows} blank row(s).")
     _print_issues(catalog.issues, limit=20)
@@ -166,11 +177,20 @@ def _import(args) -> None:
 
 def _snapshots(args) -> None:
     with Store(args.db) as store:
-        snapshots = store.snapshots(store.supplier(args.supplier))
+        snapshots = store.snapshots(store.supplier(args.supplier), archived=True)
     for s in snapshots:
-        print(f"{s.id:>4}  {s.imported_at}  {s.record_count:>6} rows  {s.source_name}")
+        archived = "  (archived)" if s.archived_at else ""
+        print(f"{s.id:>4}  {s.imported_at}  {s.record_count:>6} rows  {s.source_name}{archived}")
     if not snapshots:
         print("No snapshots yet.")
+
+
+def _archive(args) -> None:
+    with Store(args.db) as store:
+        args.change(store, args.snapshot)
+        snapshot = store.snapshot(args.snapshot)
+    who = snapshot.supplier.name
+    print(f"Snapshot {snapshot.id} of {who} is now {args.done}. Nothing was deleted.")
 
 
 def _issues(args) -> None:

@@ -8,7 +8,7 @@ from pathlib import Path
 from .compare import Comparison, compare, first_catalog
 from .ingest import SourceTable, read_table, sheets_with_data
 from .mapping import FileLayout
-from .model import CatalogError, Issue, Supplier
+from .model import CatalogError, Issue, NormalizedCatalog, Supplier
 from .pricing import ProfitabilityReport, analyze
 from .retail import read_retail_prices
 from .store import Store
@@ -34,6 +34,40 @@ def preview_file(path: Path, layout: FileLayout) -> Preview:
         return Preview(layout, sheets, problem=str(exc))
 
 
+def import_warnings(
+    store: Store, supplier: Supplier, sha256: str, currency: str, catalog: NormalizedCatalog
+) -> list[str]:
+    """Signs that a file belongs to another supplier. The merchant decides what they mean."""
+    warnings = [
+        f"This exact file was already imported for {s.supplier.name}."
+        for s in store.imports_of(sha256)
+        if s.supplier != supplier
+    ]
+    skus = {r.sku for r in catalog.records if r.sku}
+
+    def shared(other: Supplier) -> int:
+        latest = store.snapshots(other)[-1:]
+        return len(skus & store.skus(latest[0].id)) if latest else 0
+
+    if earlier := store.snapshots(supplier)[-1:]:
+        known = shared(supplier)
+        if known * 2 < min(len(skus), len(store.skus(earlier[0].id))):
+            warnings.append(
+                f"Only {known:,} of the {len(skus):,} SKUs in this file are in the last catalog "
+                f"from {supplier.name}."
+            )
+            others = [(shared(s), s.name) for s in store.suppliers() if s != supplier]
+            best, name = max(others, default=(0, ""))
+            if best > known:
+                warnings.append(f"{best:,} of them are in the last catalog from {name}.")
+        if earlier[0].currency != currency:
+            warnings.append(
+                f"The last catalog from {supplier.name} is in {earlier[0].currency}, but this one "
+                f"is in {currency}. Costs in different currencies are not compared."
+            )
+    return warnings
+
+
 def load_comparison(
     store: Store, supplier: Supplier, old_id: int | None = None, new_id: int | None = None
 ) -> Comparison:
@@ -48,6 +82,8 @@ def load_comparison(
     for snapshot in snapshots:
         if snapshot.supplier != supplier:
             raise CatalogError(f"Snapshot {snapshot.id} does not belong to {supplier.name}.")
+        if snapshot.archived_at:
+            raise CatalogError(f"Snapshot {snapshot.id} is archived. Bring it back to compare it.")
     return compare(*snapshots) if len(snapshots) == 2 else first_catalog(snapshots[0])
 
 
