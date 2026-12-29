@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Supplier Catalog Intelligence: user guide</title>
+<style>
+  body { font: 16px/1.55 "Segoe UI", system-ui, sans-serif; color: #1f2328; max-width: 52rem;
+         margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { font-size: 1.9rem; line-height: 1.2; }
+  h2 { margin-top: 2.4rem; padding-top: 1rem; border-top: 1px solid #d0d7de; font-size: 1.35rem; }
+  h3 { margin-top: 1.6rem; font-size: 1.08rem; }
+  a { color: #1f5f8b; }
+  img { max-width: 100%; border: 1px solid #c9d1d9; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; vertical-align: top; padding: .45rem .7rem; border-bottom: 1px solid #d0d7de; }
+  code { font-family: Consolas, monospace; font-size: .93em; }
+  .checks { list-style: none; padding-left: 0; }
+  .checks li { margin: .45rem 0; }
+  @media print { h2 { break-after: avoid; } img { max-height: 11cm; } }
+</style>
+</head>
+<body>
+<h1>Supplier Catalog Intelligence</h1>
+<p>Shows what changed between two price lists from the same supplier, and what the change does to your
+margins. It works offline. Your files are only read, never changed.</p>
+<p><a href="#tour">Five-minute tour</a> · <a href="#own">Your own files</a> ·
+<a href="#results">Reading the results</a> · <a href="#shopify">Shopify prices</a> ·
+<a href="#mistakes">Mistakes and backups</a> · <a href="#limits">What it does not do</a> ·
+<a href="#help">If something goes wrong</a> · <a href="#checklist">Evaluation checklist</a></p>
+
+<h2 id="tour">Five-minute tour</h2>
+<p>You run Juniper Lane, a small shop. Your supplier Harbor &amp; Pine has sent a new price list
+without saying what changed. Every company, product and price in this tour is made up.</p>
+<p><strong>In a hurry?</strong> Choose <em>Try it with made-up products</em> on the first screen, or
+<em>Help &gt; Open the demonstration</em>, and go straight to step 4. To see how importing works,
+follow all steps with the files in the <code>Demo files</code> folder.</p>
+
+<h3>1. Import the earlier price list</h3>
+<p>Choose <em>Add supplier</em> and enter <code>Harbor &amp; Pine Supply</code>. Then choose
+<em>Import catalog</em> and pick <code>harbor-pine_2026-09.csv</code>. The app never guesses what a
+column means, so tell it once:</p>
+<p><img src="columns.png" alt="The Match columns window. SKU is matched to Item Number and wholesale cost to Your Cost, with an example value beside each."></p>
+<p>Choose <code>Item Number</code> for the SKU, <code>Your Cost</code> for the wholesale cost,
+<code>USD</code> for the currency and <code>Description</code> for the product name. Then choose
+<em>Continue</em> and <em>Import</em>.</p>
+
+<h3>2. Import the new price list</h3>
+<p>Choose <em>Import catalog</em> again and pick <code>harbor-pine_2026-12.xlsx</code>. The app
+remembers the columns and goes straight to the review, which lists three problems: a cost that says
+"TBC", and one SKU that is on two rows. Choose <em>Import</em>. Such rows are kept and marked, and the
+app does not choose between them.</p>
+
+<h3>3. Add your own prices</h3>
+<p>Choose <em>Your retail prices</em> and pick <code>juniper-lane_shopify_products.csv</code>. Choose
+<em>Use Shopify columns</em>, then <code>USD</code>, then <em>Continue</em>.</p>
+
+<h3>4. See what needs attention</h3>
+<p><img src="results.png" alt="The main window. Large figures show 12 products that need attention, 6 newly below target and 1 sold below cost, above a table sorted by urgency."></p>
+<ul>
+<li>The tealights now cost 5.50 and you sell them for 5.25. You lose money on each one.</li>
+<li>Candles went up by about 26%. Four of them fell below the 40% target margin.</li>
+<li>Two tea towels went up by only 5%, and that was enough to miss the target too.</li>
+<li>Two products you sell, a kettle and a mirror, are not in the new list.</li>
+</ul>
+<p>Choose a product to see the details, including what price would reach your target.</p>
+
+<h3>5. Take the list with you</h3>
+<p>Choose the <em>Newly below target</em> figure and then <em>Export to Excel</em>. The report has
+exactly the products on screen, with the lowest price that reaches your target.</p>
+
+<h2 id="own">Your own files</h2>
+<ul>
+<li>Price lists can be Excel files (<code>.xlsx</code>) or CSV files. Open an older <code>.xls</code>
+file in Excel and save it as <code>.xlsx</code>. PDF files cannot be read.</li>
+<li>Start with the oldest price list you have. One is enough for margins; changes need two.</li>
+<li>If the column names are not on the first row, set the row at the top of the column window.</li>
+<li>The app remembers the columns, your price file and your target margin for each supplier. If a
+supplier changes its columns, you are asked again.</li>
+<li>Your price file is read again every time, so new prices show up when you reopen the app or choose
+<em>Apply</em> next to the target margin. Keep the file in the same place, or choose it again.</li>
+</ul>
+
+<h2 id="results">Reading the results</h2>
+<p>A product <strong>needs attention</strong> for one of these reasons, most urgent first:</p>
+<table>
+<tr><th>Reason</th><th>Meaning</th></tr>
+<tr><td>Sells below cost</td><td>Your price is lower than the new wholesale cost.</td></tr>
+<tr><td>Fell below target margin</td><td>It reached your target before, and no longer does.</td></tr>
+<tr><td>Below target margin</td><td>It is below your target, and was before or has no earlier cost.</td></tr>
+<tr><td>You sell it, but it is not in the latest file</td><td>This does not prove that it is discontinued. Ask the supplier.</td></tr>
+<tr><td>Cost up 10% or more</td><td>Shown even if the margin still holds.</td></tr>
+<tr><td>Check</td><td>The data cannot be trusted: a SKU appears twice, a cost is missing or zero, or a SKU looks like another one written differently. Nothing is calculated from it.</td></tr>
+</table>
+<h3>How margins are calculated</h3>
+<ul>
+<li>Gross profit = your price − wholesale cost. Gross margin = gross profit ÷ your price.</li>
+<li>Price for target = wholesale cost ÷ (1 − target margin), rounded up to a whole cent.</li>
+<li>Old and new margins both use your <em>current</em> price. The difference shows only what the cost
+change does. The old margin is not a record of what you earned.</li>
+<li>This is not net profit. Shipping, transaction fees, taxes, overhead and discounts are not included.
+If your costs exclude sales tax or VAT, use prices without it too.</li>
+<li>An empty field means unknown. The app never shows zero for something it does not know.</li>
+</ul>
+
+<h2 id="shopify">Prices from Shopify</h2>
+<ol>
+<li>In Shopify, open <em>Products</em>. If you buy from several suppliers, filter the list by vendor
+first.</li>
+<li>Choose <em>Export</em>, then the products that match your filter, as a CSV file.</li>
+<li>Do not open and save the file in Excel, which can remove leading zeros from SKUs.</li>
+<li>In this app, choose <em>Your retail prices</em>, pick the file and choose <em>Use Shopify
+columns</em>. The file does not state a currency, so choose your store's.</li>
+</ol>
+<p>The SKU in Shopify must be the supplier's item number. Each variant is matched by its own SKU. Two
+variants with the same SKU are marked for checking, and variants without a SKU are listed under
+<em>Problems in the files</em>. Rows that only add a picture are skipped. The regular price is used, not
+the compare-at price or prices for other markets. Drafts and archived products are read as well.</p>
+<p>The app reads the column names in Shopify's documentation as of December 2026, both the current and
+the older ones. If Shopify changes them, choose the columns yourself. The app never connects to your
+store and never changes a price there.</p>
+
+<h2 id="mistakes">Mistakes and backups</h2>
+<h3>You imported the wrong file, or for the wrong supplier</h3>
+<p>Choose <em>Catalog history</em>, select the catalog and choose <em>Archive</em>. It is left out of
+every comparison but not deleted, and you can bring it back. Then import the file for the right supplier.
+The review warns you if a file looks like it came from someone else.</p>
+<h3>Backups</h3>
+<ul>
+<li><em>File &gt; Back up all history</em> saves every supplier and catalog in one file. Keep it on
+another drive. Backups are not made automatically.</li>
+<li><em>File &gt; Restore from a backup</em> checks the file first, shows what is in it and asks before
+replacing anything. The history it replaces is kept as a copy in the data folder.</li>
+<li>A backup does not contain your price files.</li>
+<li>To move to another computer, back up there and restore here.</li>
+</ul>
+
+<h2 id="limits">What it does not do</h2>
+<ul>
+<li>It does not change prices, inventory or your store, and it does not order anything.</li>
+<li>It does not create Shopify import files for new products.</li>
+<li>It compares one supplier at a time and does not match products between suppliers.</li>
+<li>SKUs have to match exactly. SKUs that look alike are pointed out, not joined.</li>
+<li>It does not convert currencies.</li>
+<li>History is stored on one computer and is not shared or encrypted. Anyone who can use your Windows
+account can read it.</li>
+</ul>
+
+<h2 id="help">If something goes wrong</h2>
+<table>
+<tr><th>What you see</th><th>What to do</th></tr>
+<tr><td>"Windows protected your PC"</td><td>This release is not digitally signed. See <code>README.txt</code> next to the application before you decide.</td></tr>
+<tr><td>"No row has a usable cost"</td><td>Check the column for the wholesale cost, and whether amounts look like 1,234.56 or 1.234,56.</td></tr>
+<tr><td>"Broken quoting"</td><td>The CSV file is damaged. Ask for an Excel file, or open it in a spreadsheet program and save it again. Check SKUs with leading zeros afterwards.</td></tr>
+<tr><td>Margins are not shown</td><td>The line above the figures says why. Often the price file was moved: choose it again.</td></tr>
+<tr><td>The report cannot be written</td><td>Close it in Excel first.</td></tr>
+<tr><td>The history is damaged</td><td>The app offers to restore a backup when it starts, and keeps the damaged file.</td></tr>
+<tr><td>Something unexpected</td><td><em>File &gt; Open the data folder</em>. The file <code>error-log.txt</code> has the details. It can contain file names, so read it before you send it to anyone.</td></tr>
+</table>
+
+<h2 id="checklist">Evaluation checklist</h2>
+<p>For trying the application with your own work. Use copies of your files if that feels safer.</p>
+<ul class="checks">
+<li>☐ The application starts on your computer.</li>
+<li>☐ You finished the tour without help. Note where you hesitated.</li>
+<li>☐ You imported two real price lists from one supplier. Note the supplier's file type and how many rows it has.</li>
+<li>☐ The second import needed no column choices.</li>
+<li>☐ You compared five changed costs with the supplier's files. They match.</li>
+<li>☐ Your prices were read, and the number of matched products is what you expect.</li>
+<li>☐ You checked three margins with a calculator. They match.</li>
+<li>☐ The products marked for attention are ones you would want to know about. Note any that are noise, and any that are missing.</li>
+<li>☐ The Excel report opens, and you could act on it or send it on as it is.</li>
+<li>☐ You archived a catalog and brought it back.</li>
+<li>☐ You made a backup and restored it.</li>
+<li>☐ You timed the job. How long does it take you today, and how long here?</li>
+<li>☐ Would you use this for every new price list? What would have to change first?</li>
+<li>☐ What would you expect to pay for it, once?</li>
+</ul>
+</body>
+</html>
