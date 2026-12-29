@@ -3,8 +3,9 @@
 **Goal:** a sellable Windows release within 14 days of 2026-12-25 (by 2027-01-07), aiming for
 $200–500 in monthly sales. Users are independent retailers, catalog managers and small agencies.
 
-**Hypothesis to validate with customers at an expected price of $39–49:** persistent supplier history and clear cost-change
-insight are worth paying for, compared with a spreadsheet or a one-off converter.
+**Hypothesis to validate with customers at an expected price of $39–49:** persistent supplier history
+and clear cost-change insight are worth paying for, compared with a spreadsheet or a one-off
+converter.
 
 ## Milestones
 
