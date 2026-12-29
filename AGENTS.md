@@ -16,12 +16,13 @@ Read `PROJECT_PLAN.md` for scope and status. Setup and commands are in `README.m
 | `compare.py` | Two snapshots to a structured result |
 | `retail.py` | Merchant price file to retail prices plus issues |
 | `pricing.py` | Comparison and retail prices to gross margin analysis |
+| `describe.py` | Plain wording for results, shared by the interface and the report |
 | `workflow.py` | Steps shared by the command line and the desktop interface |
+| `export_report.py` | Excel report |
 | `cli.py` | Command line. Presentation only |
 | `gui/` | Tkinter interface. Presentation only: `app.py`, `dialogs.py`, and `table.py` without Tk |
 
-Exports go in `export_*.py` when they are built. Keep Shopify details
-out of the other modules.
+Each export has its own `export_*.py`. Keep Shopify details out of the other modules.
 
 ## Rules
 
@@ -30,6 +31,7 @@ out of the other modules.
 - Never drop a row, choose between duplicates, or guess a mapping. Record an `Issue` instead.
 - Snapshots are immutable, enforced by database triggers. Never write to source files.
 - "Missing" is not "discontinued".
+- Exported supplier text must stay text: it must never become an Excel formula.
 - Raise `CatalogError` with a message a shop owner understands for anything the user can fix.
 - Unknown is not zero. When a cost or retail price is missing or ambiguous, return `None` with a
   reason and an `unknown` or `needs_review` status.

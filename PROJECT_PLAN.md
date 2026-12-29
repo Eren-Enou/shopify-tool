@@ -15,8 +15,9 @@ insight are worth paying for, compared with a spreadsheet or a one-off converter
 | 5–6 | Snapshots and comparison | Done |
 | 7–8 | Retail price import, margins, target margin | Done |
 | 9–10 | Desktop interface | Done, with an early packaged build |
-| 11 | Comparison report and Shopify new-product export | Next |
-| 12 | Reliability, including real supplier files | |
+| 11 | Comparison report | Done as an Excel workbook |
+| 11 | Shopify new-product export | Waiting for a development store to test in; otherwise cut |
+| 12 | Reliability, including real supplier files | Next |
 | 13 | Windows packaging and clean-machine test | |
 | 14 | Release preparation and demonstration | |
 
@@ -40,6 +41,8 @@ Shopify export, then report formats beyond one, then comparing snapshots other t
 - An imported catalog cannot be removed. A file imported for the wrong supplier can only be avoided
   by choosing other catalogs to compare.
 - Restoring a backup is a manual file copy.
+- Exporting 20,000 products takes about 10 seconds. It runs in the background.
+- The Excel report has been checked in LibreOffice, not in Microsoft Excel.
 - The packaged build has only run on the development machine.
 - A release must include the license notices of Python, Tcl/Tk and `openpyxl`.
 

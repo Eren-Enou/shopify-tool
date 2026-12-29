@@ -5,8 +5,8 @@ two versions: new and missing products, cost changes, changed product informatio
 need attention. With your own retail prices it also shows which products fall below a target gross
 margin. It works offline, needs no account, and never modifies imported files.
 
-**Status:** the desktop interface covers import, comparison and margins, and an early Windows build
-can be made. There is no report or Shopify export and no installer yet. See [PROJECT_PLAN.md](PROJECT_PLAN.md).
+**Status:** the desktop interface covers import, comparison, margins and an Excel report, and an
+early Windows build can be made. There is no Shopify export and no installer yet. See [PROJECT_PLAN.md](PROJECT_PLAN.md).
 
 ## Install
 
@@ -30,6 +30,9 @@ With [uv](https://docs.astral.sh/uv/), `uv sync --extra dev` does the same with 
 2. Review any problems, then import. Nothing is saved before that.
 3. **Your retail prices** adds gross margins. The app remembers the file's location, its columns and
    the target margin for each supplier, and reads the file again each time.
+4. **Export to Excel** saves the products the table is showing, in the same order. The workbook also
+   has a summary of the whole comparison and a list of problems in the files. Unknown figures are
+   left empty. The app never replaces the files the results came from.
 
 History is kept in `%LOCALAPPDATA%\CatalogIntel\catalogs.db`; `--db PATH` selects another file. Use
 *File > Back up history* for a copy. To restore one, close the application and put the copy in place
