@@ -16,11 +16,15 @@ Read `PROJECT_PLAN.md` for scope and status. Setup and commands are in `README.m
 | `compare.py` | Two snapshots to a structured result |
 | `retail.py` | Merchant price file to retail prices plus issues |
 | `pricing.py` | Comparison and retail prices to gross margin analysis |
-| `describe.py` | Plain wording for results, shared by the interface and the report |
+| `shopify.py` | Recognizes Shopify's product CSV as a retail price file |
+| `describe.py` | Plain wording for results, and what needs attention and why |
 | `workflow.py` | Steps shared by the command line and the desktop interface |
 | `export_report.py` | Excel report |
+| `demo.py` | The demonstration history, made from `examples/demo` |
 | `cli.py` | Command line. Presentation only |
-| `gui/` | Tkinter interface. Presentation only: `app.py`, `dialogs.py`, and `table.py` without Tk |
+| `gui/` | Tkinter interface. Presentation only: `app.py`, `dialogs.py`, `widgets.py`, and `table.py` without Tk. `selftest.py` checks a packaged build |
+
+`packaging/release.py` builds the release. The version is in `src/catalog_intel/__init__.py`.
 
 Each export has its own `export_*.py`. Keep Shopify details out of the other modules.
 
@@ -30,6 +34,8 @@ Each export has its own `export_*.py`. Keep Shopify details out of the other mod
 - Identifiers are text. Keep leading zeros. SKUs are only unique within a supplier.
 - Never drop a row, choose between duplicates, or guess a mapping. Record an `Issue` instead.
 - Snapshots are immutable, enforced by database triggers. Never write to source files.
+- A mistaken snapshot is archived, never deleted. Anything that replaces the history keeps a copy of
+  it first and asks for confirmation.
 - "Missing" is not "discontinued".
 - Exported supplier text must stay text: it must never become an Excel formula.
 - Raise `CatalogError` with a message a shop owner understands for anything the user can fix.
@@ -38,10 +44,12 @@ Each export has its own `export_*.py`. Keep Shopify details out of the other mod
 - Comparison status and margin status are separate. Say "gross margin", never "net profit".
 - In `gui/`, slow work goes through `App.run`. The background function must not refer to widgets:
   freeing a Tk object off the main thread can freeze the application.
+- Sizes in pixels go through `px()`, so that they follow the scaling of the screen.
 - A schema change needs a new `SCHEMA_VERSION` and a new step in `MIGRATIONS`; never edit a released
   step. The files in `tests/data/` are real databases of earlier versions: keep them, and add one per
   released version.
 - No network access, accounts, paid APIs or telemetry. New dependencies need a permissive license.
+- Shopify column names come from its documentation. Do not add any that are not documented there.
 - Only synthetic catalogs may be committed, and only in `examples/`.
 - Do not add an open-source license without the owner's approval.
 

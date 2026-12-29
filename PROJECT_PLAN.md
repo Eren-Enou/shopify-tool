@@ -14,12 +14,13 @@ insight are worth paying for, compared with a spreadsheet or a one-off converter
 | 3–4 | Mapping, normalization and saved supplier profiles | Done |
 | 5–6 | Snapshots and comparison | Done |
 | 7–8 | Retail price import, margins, target margin | Done |
-| 9–10 | Desktop interface | Done, with an early packaged build |
+| 9–10 | Desktop interface | Done |
 | 11 | Comparison report | Done as an Excel workbook |
-| 11 | Shopify new-product export | Waiting for a development store to test in; otherwise cut |
-| 12 | Reliability, including real supplier files | Next |
-| 13 | Windows packaging and clean-machine test | |
-| 14 | Release preparation and demonstration | |
+| 12 | Reliability, archiving, backup and restore | Done with synthetic files; real supplier files are still missing |
+| 13 | Shopify product CSV as a price source | Done from the documentation; not tried with a real export |
+| 13 | Windows packaging | Release candidate 1.0.0rc1, portable ZIP; clean-machine test is still missing |
+| 14 | Demonstration, user guide, evaluation checklist | Done |
+| After release | Shopify new-product export | Needs an authorized development store to prove it correct |
 
 ## Acceptance criteria for the release
 
@@ -28,23 +29,37 @@ insight are worth paying for, compared with a spreadsheet or a one-off converter
 3. Products below a configurable gross margin are listed; products without a retail price are
    shown as unknown, not as zero margin.
 4. No row is dropped silently, no snapshot is altered, and no source file is modified.
-5. The application installs and runs on a Windows machine without Python.
-6. The Shopify export has been imported successfully into a Shopify development store. If that
-   cannot be tested in time, the export is cut from the first release.
+5. The application runs on a Windows machine without Python.
+6. The Shopify new-product export is not part of the first release (decided 2026-12-29), because it
+   could not be tested in a development store.
 
-## First things to cut if time runs short
+Criteria 2–4 are met with synthetic files. Criterion 1 works in tests, but no nontechnical user has tried
+it yet. Criterion 5 is only shown on the development machine, with
+Python removed from the search path.
 
-Shopify export, then report formats beyond one, then comparing snapshots other than the last two.
+## Release blockers outside the code
 
-## Known gaps after the desktop milestone
+| Blocker | Who |
+| --- | --- |
+| Run the ZIP on a Windows PC that has never had this project or Python | Owner, or a tester |
+| Import at least two real price lists from two suppliers, and one real Shopify export | Owner |
+| Open an exported report in Microsoft Excel; so far only LibreOffice was used | Owner |
+| Decide on code signing. Unsigned, Windows warns every buyer | Owner |
+| Decide the product name, price, sales channel, license terms for buyers and support contact | Owner |
+| Decide whether the repository stays public. The whole product can be read there | Owner |
+| Approve publishing the binary | Owner |
 
-- An imported catalog cannot be removed. A file imported for the wrong supplier can only be avoided
-  by choosing other catalogs to compare.
-- Restoring a backup is a manual file copy.
-- Exporting 20,000 products takes about 10 seconds. It runs in the background.
-- The Excel report has been checked in LibreOffice, not in Microsoft Excel.
-- The packaged build has only run on the development machine.
-- A release must include the license notices of Python, Tcl/Tk and `openpyxl`.
+## Known limits of the release candidate
+
+- No installer and no automatic updates: users extract a ZIP and choose the new folder.
+- Shopify's documentation shows its current and older column names, but does not say which of them
+  an export uses. Both are recognized.
+- A Shopify export covers all vendors. A SKU that two suppliers share cannot be told apart, so the
+  guide says to filter by vendor before exporting.
+- Backups are only made when the user asks, apart from the copies before an upgrade or a restore.
+- Exporting 20,000 products takes about 12 seconds in the background. Showing them freezes the window
+  for up to a second.
+- The history is not encrypted.
 
 ## Technology decision (2026-12-25)
 
@@ -58,11 +73,5 @@ database, interface and packaging parts ourselves. Revisit if a maintained, Wind
 release appears.
 
 **Desktop interface: Tkinter** (2026-12-26). It ships with Python under a permissive license and keeps
-the packaged application near 36 MB. PySide6 looks more modern but is LGPL, which adds obligations to
+the download near 10 MB. PySide6 looks more modern but is LGPL, which adds obligations to
 a commercial release. **Packaging: PyInstaller**, whose license allows commercial applications.
-
-## Open decisions for the owner
-
-- Whether the repository should stay public. It currently is, with no license granted.
-- Product name, final price and sales channel.
-- Code-signing certificate: unsigned Windows applications trigger SmartScreen warnings.
