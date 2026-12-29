@@ -47,8 +47,10 @@ Python removed from the search path.
 | Open an exported report in Microsoft Excel; so far only LibreOffice was used | Owner |
 | Decide on code signing. Unsigned, Windows warns every buyer | Owner |
 | Decide the product name, price, sales channel, license terms for buyers and support contact | Owner |
-| Decide whether the repository stays public. The whole product can be read there | Owner |
 | Approve publishing the binary | Owner |
+
+The repository stays public (owner's decision, 2026-12-29). It has no open-source license, and adding
+one needs the owner's approval.
 
 ## Known limits of the release candidate
 
