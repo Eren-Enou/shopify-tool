@@ -1,8 +1,5 @@
-# Builds dist\CatalogIntel\CatalogIntel.exe. Needs: pip install -e ".[build]"
+# Builds the portable Windows release in dist\. Needs: uv sync --extra dev --extra build --locked
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot
-& "$root\.venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --windowed `
-    --name CatalogIntel `
-    --distpath "$root\dist" --workpath "$root\build" --specpath "$root\build" `
-    "$root\packaging\launcher.py"
+& "$root\.venv\Scripts\python.exe" "$PSScriptRoot\release.py" @args
 if ($LASTEXITCODE -ne 0) { throw "The build failed." }
