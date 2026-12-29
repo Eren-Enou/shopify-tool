@@ -109,8 +109,8 @@ def test_attention_sheet_lists_the_most_urgent_first(tmp_path):
         "00103": "Below target margin",
         "00104": "You sell it, but it is not in the latest file",
         "CN-311": "You sell it, but it is not in the latest file",
-        "GL-201": "Check the data",
-        "GL-202": "Check the data",
+        "GL-201": "Check: appears 2 times in the latest catalog",
+        "GL-202": "Check: has no usable cost in the latest catalog",
     }
     assert [r[0] for r in rows][:3] == ["CN-310", "00101", "00103"]
     assert dict(zip(header, rows[0], strict=True))["Raise price by"] == 3.84

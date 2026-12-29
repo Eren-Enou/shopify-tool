@@ -157,7 +157,7 @@ def _by_sku(snapshot: Snapshot) -> dict[str, list[CatalogRecord]]:
 
 def _classify(sku, old, new, info_fields) -> ProductChange:
     notes = []
-    for rows, label in ((old, "old"), (new, "new")):
+    for rows, label in ((old, "earlier"), (new, "latest")):
         if len(rows) > 1:
             notes.append(f"appears {len(rows)} times in the {label} catalog")
         elif rows and rows[0].cost is None:

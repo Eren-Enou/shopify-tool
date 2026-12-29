@@ -12,7 +12,7 @@ from catalog_intel.gui import app as app_module
 from catalog_intel.gui.app import App
 from catalog_intel.gui.table import money, visible_rows
 from catalog_intel.model import CatalogError
-from catalog_intel.store import Store
+from catalog_intel.store import Store, UnusableHistory
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 JANUARY = EXAMPLES / "northwind_2026-01.csv"
@@ -36,6 +36,12 @@ class Driver:
             monkeypatch.setattr(
                 app_module.messagebox, kind, lambda _t, text, **_: self.messages.append(text)
             )
+        self.questions, self.answer = [], True
+        monkeypatch.setattr(
+            app_module.messagebox,
+            "askyesno",
+            lambda _t, text, **_: self.questions.append(text) or self.answer,
+        )
         self.app = App(root, db)
         self.settle()
 
@@ -124,14 +130,18 @@ def gui(tk_root, tmp_path, monkeypatch):
 
 def test_full_workflow(gui):
     app = gui.app
-    assert "adding a supplier" in app.hint.get()
+    assert app.guide.buttons[0].cget("text") == "Add your first supplier"
     gui.add_supplier()
     assert app.supplier.code == "northwind-home"
-    assert "Import a catalog" in app.hint.get()
+    assert app.guide.title == "Import the first catalog from Northwind Home"
 
     # The first file has no saved mapping, so nothing is chosen yet.
     dialog = gui.open_import(JANUARY)
     assert dialog.columns["sku"].get() == "(choose a column)"
+    dialog.columns["sku"].set("Item No.")
+    dialog._show_samples()
+    assert dialog.samples["sku"].get() == "e.g. 00101"
+    dialog.columns["sku"].set("(choose a column)")
     dialog.continue_button.invoke()
     assert "Choose the column for 'SKU / item number'" in dialog.message.get()
     gui.map_columns()
@@ -148,7 +158,7 @@ def test_full_workflow(gui):
     assert "Choose your retail prices" in app.hint.get()
 
     gui.choose_retail()
-    assert gui.filter("margin:below_target") == ["00101", "00103", "CN-310"]
+    assert gui.filter("margin:below_target") == ["CN-310", "00101", "00103"]
     app.target.set("35")
     app.target_button.invoke()
     gui.settle()
@@ -175,6 +185,8 @@ def test_search_sort_and_details(gui):
     gui.import_both()
     gui.choose_retail()
     app = gui.app
+    assert app.sort == ("attention", False)
+    assert gui.shown()[:3] == ["CN-310", "00101", "00103"]  # the most urgent first
     app.search.set("glass 200")
     app.show_rows()
     assert gui.shown() == ["GL-200"]
@@ -282,11 +294,8 @@ def test_suppliers_are_kept_apart(gui):
 
 
 def test_export_writes_what_the_table_shows(gui, tmp_path, monkeypatch):
-    path, questions, opened = tmp_path / "report.xlsx", [], []
+    path, opened = tmp_path / "report.xlsx", []
     monkeypatch.setattr(app_module.filedialog, "asksaveasfilename", lambda **_: str(path))
-    monkeypatch.setattr(
-        app_module.messagebox, "askyesno", lambda _t, text, **_: questions.append(text) or True
-    )
     monkeypatch.setattr(app_module.os, "startfile", opened.append, raising=False)
     assert gui.app.export_button.instate(["disabled"])
     gui.import_both()
@@ -296,7 +305,7 @@ def test_export_writes_what_the_table_shows(gui, tmp_path, monkeypatch):
     gui.app.search.set("s")  # export must not wait for the delayed search
     gui.app.export_button.invoke()
     gui.settle()
-    assert "2 products" in questions[0] and opened == [path]
+    assert "2 products" in gui.questions[0] and opened == [path]
     book = openpyxl.load_workbook(path)
     assert [r[0] for r in book["Products"].values] == ["SKU", "CN-310", "00101"]
     summary = {r[0]: r[1] for r in book["Summary"].values}
@@ -323,6 +332,191 @@ def test_backup_and_unexpected_errors(gui, tmp_path, monkeypatch):
     assert "ZeroDivisionError" in (tmp_path / "error-log.txt").read_text()
     gui.app.report(CatalogError("plain"))
     assert gui.messages.pop() == "plain"
+
+
+def test_highlights_and_reasons(gui):
+    gui.import_both()
+    app = gui.app
+    assert [c.key for c in app.cards][:2] == ["attention", "cost_increase"]
+    gui.choose_retail()
+    figures = {c.label.cget("text"): c.number.cget("text") for c in app.cards}
+    assert figures == {
+        "Needs attention": "7",
+        "Newly below target": "1",
+        "Sold below cost": "1",
+        "Cost up": "2",
+        "New": "1",
+        "Not in latest file": "2",
+    }
+    app.choose_filter("margin:newly_below_target")
+    gui.root.update()
+    assert gui.shown() == ["00101"] and app.table_title.get() == "Newly below target"
+    app.table.selection_set(app.table.get_children()[0])
+    gui.root.update()
+    assert "raise your price by 0.25, from 8.00 to 8.25" in app.detail.get()
+    app.choose_filter("margin:newly_below_target")  # again: back to everything
+    gui.root.update()
+    assert len(gui.shown()) == 11 and app.clear_button.instate(["disabled"])
+    assert "which has 10 of these 11 products" in app.hint.get()
+
+
+def test_archiving_a_mistaken_import(gui, write_csv):
+    app = gui.app
+    gui.add_supplier("Other Co")
+    other = write_csv("Item No.,Wholesale\n" + "".join(f"X{i},1\n" for i in range(9)), "other.csv")
+    gui.open_import(other)
+    gui.map_columns({"sku": "Item No.", "cost": "Wholesale"})
+    assert app.dialog.warnings == []
+    gui.accept()
+    gui.import_both()
+
+    gui.open_import(other)  # chosen while Northwind is selected
+    gui.map_columns(
+        {"sku": "Item No.", "cost": "Wholesale"}
+        | dict.fromkeys(("name", "barcode", "category", "msrp"), "(not used)")
+    )
+    assert len(app.dialog.warnings) == 3 and "Other Co" in app.dialog.warnings[0]
+    assert app.dialog.accept_button.cget("text") == "Import anyway"
+    gui.accept()
+    assert app.results.comparison.new.source_name == "other.csv"
+
+    app.history_button.invoke()
+    history = app.dialog
+    assert history.change_button.instate(["disabled"])
+    history.view.selection_set("4")
+    gui.root.update()
+    gui.answer = False
+    history.change_button.invoke()
+    assert "Nothing is deleted" in gui.questions.pop()
+    assert len(app.snapshots) == 3
+    gui.answer = True
+    history.change_button.invoke()
+    gui.settle()
+    assert app.results.comparison.new.source_name == "northwind_2026-02.xlsx"
+    assert len(gui.shown()) == 11
+    assert history.view.set("4", "status") == "Archived"
+    assert history.change_button.cget("text") == "Bring back"
+    history.change_button.invoke()
+    gui.settle()
+    assert app.results.comparison.new.source_name == "other.csv"
+
+
+def test_catalogs_in_another_currency_do_not_block_the_results(gui, write_csv):
+    gui.add_supplier()
+    for name, currency in (("a.csv", "USD"), ("b.csv", "CAD")):
+        gui.open_import(write_csv(f"S,C\nA,1\nB,{len(name)}\n{name},1\n", name))
+        if currency == "CAD":
+            gui.app.dialog.change_button.invoke()
+            gui.settle()
+        gui.map_columns({"sku": "S", "cost": "C"}, currency)
+        gui.accept()
+    assert gui.messages == []
+    assert gui.app.results.comparison.old is None
+    assert gui.app.results.comparison.new.currency == "CAD"
+
+
+def test_shopify_prices(gui):
+    demo = EXAMPLES / "demo"
+    gui.add_supplier("Harbor & Pine")
+    gui.open_import(demo / "harbor-pine_2026-12.xlsx")
+    gui.map_columns({"sku": "Item Number", "cost": "Your Cost"})
+    gui.accept()
+    gui.pick(demo / "juniper-lane_shopify_products.csv")
+    gui.app.retail_button.invoke()
+    gui.settle()
+    dialog = gui.app.dialog
+    assert dialog.columns["sku"].get() == "(choose a column)"  # offered, not assumed
+    dialog.preset_button.invoke()
+    assert (dialog.columns["sku"].get(), dialog.columns["retail_price"].get()) == ("SKU", "Price")
+    assert "does not say the currency" in dialog.message.get()
+    dialog.currency.set("USD")
+    dialog.continue_button.invoke()
+    gui.settle()
+    assert gui.messages == []
+    report = gui.app.results.report
+    assert report.retail.picture_rows == 1
+    assert report.unmatched_retail_skus == ("00440", "HM-530", "JL-CARD-01")
+    assert dialog.winfo_exists() == 0
+
+
+def test_wide_files_do_not_widen_the_window(gui, write_csv):
+    gui.add_supplier()
+    dialog = gui.open_import(write_csv(",".join(f"Column {i}" for i in range(80)) + "\n1,2\n"))
+    dialog.update_idletasks()
+    assert dialog.winfo_reqwidth() < dialog.px(1100)
+    dialog.destroy()
+
+
+def test_restoring_a_backup(gui, tmp_path, monkeypatch):
+    app = gui.app
+    gui.import_both()
+    backup = tmp_path / "backup.db"
+    with Store(gui.db) as store:
+        store.backup(backup)
+    gui.add_supplier("Added later")
+
+    gui.pick(JANUARY)
+    app.restore()
+    gui.settle()
+    assert "not a catalog history backup" in gui.messages.pop() and gui.questions == []
+
+    gui.pick(backup)
+    gui.answer = False
+    app.restore()
+    gui.settle()
+    assert "In the backup: 2 catalogs from Northwind Home" in gui.questions.pop()
+    assert len(app.suppliers) == 2
+    gui.answer = True
+    app.restore()
+    gui.settle()
+    assert [s.name for s in app.suppliers] == ["Northwind Home"] and len(gui.shown()) == 11
+    assert "gui-before-restore-" in gui.messages.pop()
+    with Store(next(tmp_path.glob("gui-before-restore-*.db"))) as kept:
+        assert len(kept.suppliers()) == 2
+
+
+def test_demonstration_is_separate_from_the_merchants_history(gui):
+    app = gui.app
+    app.guide.buttons[1].invoke()
+    gui.settle()
+    assert len(gui.shown()) == 37 and app.results.report is not None
+    assert app.results.retail_problem is None
+    app.close_demo()
+    gui.settle()
+    assert app.db_path == gui.db and app.suppliers == []
+    assert app.guide.title == "See what changed in your supplier's price list"
+    app.open_demo()  # opening it again starts afresh
+    gui.settle()
+    assert len(app.suppliers) == 1
+
+
+def test_supplier_names(gui):
+    app = gui.app
+    gui.add_supplier("Café Ñ")
+    gui.add_supplier("日本")
+    gui.add_supplier("日本 2")
+    assert {s.code for s in app.suppliers} == {"caf", "supplier", "2"}
+    app.rename_supplier()
+    app.dialog.name.set("Café Ñ")
+    app.dialog.submit()
+    assert "already exists" in app.dialog.message.get()
+    app.dialog.name.set("Nihon")
+    app.dialog.submit()
+    gui.settle()
+    assert app.supplier.name == "Nihon" and app.supplier_name.get() == "Nihon"
+
+
+def test_damaged_history_is_kept_when_a_backup_replaces_it(tmp_path):
+    good, damaged = tmp_path / "good.db", tmp_path / "live.db"
+    with Store(good) as store:
+        store.add_supplier("acme", "Acme")
+    damaged.write_bytes(b"SQLite format 3\0" + b"broken" * 400)
+    with pytest.raises(UnusableHistory):
+        Store(damaged)
+    aside = app_module.replace_damaged(damaged, good)
+    assert b"broken" in aside.read_bytes()
+    with Store(damaged) as store:
+        assert store.supplier("acme").name == "Acme"
 
 
 def test_money_shows_usual_decimals_without_hiding_any():

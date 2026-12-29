@@ -1,4 +1,4 @@
-"""Dialogs of the import flow: supplier, column mapping and problem review.
+"""Dialogs: supplier, column mapping, problem review and catalog history.
 
 Dialogs report through callbacks instead of blocking, which keeps them testable.
 """
@@ -7,14 +7,17 @@ from __future__ import annotations
 
 import tkinter as tk
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from pathlib import Path
 from tkinter import ttk
 
+from .. import shopify
 from ..describe import FIELD_LABELS
 from ..ingest import SourceTable
 from ..mapping import FileLayout, Mapping, RetailMapping
-from ..model import CatalogError, Issue, Severity
+from ..model import CatalogError, Issue, Severity, Snapshot
 from ..workflow import Preview, preview_file
+from .widgets import scale
 
 NOT_USED = "(not used)"
 CHOOSE = "(choose a column)"
@@ -39,12 +42,19 @@ class Dialog(tk.Toplevel):
         self.body.pack(fill="both", expand=True)
         self.bind("<Escape>", lambda _: self.destroy())
 
+    def px(self, size: int) -> int:
+        """A size in pixels, adjusted to the scaling of the screen."""
+        return round(size * scale(self))
+
     def show(self) -> None:
         self.update_idletasks()
         parent = self.master.winfo_toplevel()
-        x = parent.winfo_rootx() + max(0, (parent.winfo_width() - self.winfo_reqwidth()) // 2)
-        y = parent.winfo_rooty() + max(0, (parent.winfo_height() - self.winfo_reqheight()) // 4)
-        self.geometry(f"+{x}+{y}")
+        width, height = self.winfo_reqwidth(), self.winfo_reqheight()
+        x = parent.winfo_rootx() + (parent.winfo_width() - width) // 2
+        y = parent.winfo_rooty() + (parent.winfo_height() - height) // 4
+        # Keep the buttons at the bottom on the screen, above the taskbar.
+        y = min(y, self.winfo_screenheight() - height - self.px(90))
+        self.geometry(f"+{max(0, x)}+{max(0, y)}")
         self.focus_set()
         if parent.winfo_viewable():
             self.wait_visibility()
@@ -59,43 +69,37 @@ class Dialog(tk.Toplevel):
             button = ttk.Button(bar, text=text, command=command)
             button.pack(side="right", padx=(8, 0))
             made.append(button)
+        made[0].configure(default="active")
         return made
 
 
 class SupplierDialog(Dialog):
-    """Asks for a supplier's name. `add` may raise CatalogError to keep the dialog open."""
+    """Asks for a supplier's name. `accept` may raise CatalogError to keep the dialog open."""
 
-    def __init__(self, parent: tk.Misc, add: Callable[[str, str], None]) -> None:
-        super().__init__(parent, "Add supplier")
-        self._add = add
-        self.name, self.code, self.message = tk.StringVar(), tk.StringVar(), tk.StringVar()
-        self._suggested = ""
-        self.buttons(("Add supplier", self.submit), ("Cancel", self.destroy))
-        for label, variable in (("Supplier name", self.name), ("Short code", self.code)):
-            ttk.Label(self.body, text=label).pack(anchor="w")
-            entry = ttk.Entry(self.body, textvariable=variable, width=42)
-            entry.pack(fill="x", pady=(2, 10))
-            if variable is self.name:
-                entry.focus_set()
-                first = entry
-        ttk.Label(self.body, textvariable=self.message, style="Error.TLabel", wraplength=340).pack(
-            anchor="w"
-        )
-        self.name.trace_add("write", self._suggest_code)
+    def __init__(
+        self, parent: tk.Misc, title: str, accept: Callable[[str], None], name: str = ""
+    ) -> None:
+        super().__init__(parent, title)
+        self._accept = accept
+        self.name, self.message = tk.StringVar(value=name), tk.StringVar()
+        self.buttons((title, self.submit), ("Cancel", self.destroy))
+        ttk.Label(self.body, text="Supplier name").pack(anchor="w")
+        entry = ttk.Entry(self.body, textvariable=self.name, width=46)
+        entry.pack(fill="x", pady=(2, 4))
+        ttk.Label(
+            self.body, text="The company that sends you the price list.", style="Muted.TLabel"
+        ).pack(anchor="w")
+        ttk.Label(
+            self.body, textvariable=self.message, style="Error.TLabel", wraplength=self.px(340)
+        ).pack(anchor="w", pady=(6, 0))
         self.bind("<Return>", lambda _: self.submit())
         self.show()
-        first.focus_set()
-
-    def _suggest_code(self, *_: object) -> None:
-        if self.code.get() != self._suggested:
-            return  # the user typed their own
-        words = "".join(c if c.isascii() and c.isalnum() else " " for c in self.name.get().lower())
-        self._suggested = "-".join(words.split())
-        self.code.set(self._suggested)
+        entry.focus_set()
+        entry.select_range(0, "end")
 
     def submit(self) -> None:
         try:
-            self._add(self.code.get(), self.name.get())
+            self._accept(self.name.get())
         except CatalogError as exc:
             self.message.set(str(exc))
         else:
@@ -132,25 +136,38 @@ class MappingDialog(Dialog):
             value=_label(DECIMALS, initial.decimal_separator if initial else ".", "1,234.56")
         )
         self.columns = {f: tk.StringVar(value=self._none(f)) for f in kind.AVAILABLE}
+        self.samples = {f: tk.StringVar() for f in kind.AVAILABLE}
         self.message = tk.StringVar()
 
         self.continue_button, _ = self.buttons(("Continue", self.submit), ("Cancel", self.destroy))
-        ttk.Label(self.body, textvariable=self.message, style="Error.TLabel", wraplength=760).pack(
-            side="bottom", anchor="w", pady=(10, 0)
-        )
+        ttk.Label(
+            self.body, textvariable=self.message, style="Error.TLabel", wraplength=self.px(800)
+        ).pack(side="bottom", anchor="w", pady=(10, 0))
 
         what = "your price file" if kind is RetailMapping else "the supplier's file"
         ttk.Label(self.body, text=path.name, style="Heading.TLabel").pack(anchor="w")
-        ttk.Label(self.body, text=f"Tell the app which column in {what} holds what.").pack(
-            anchor="w", pady=(0, 10)
-        )
+        ttk.Label(
+            self.body,
+            text=f"Choose which column in {what} holds what. The first rows of the file are shown "
+            "below. You do this once: the app remembers your choices.",
+            wraplength=self.px(800),
+        ).pack(anchor="w", pady=(2, 10))
         self._file_options()
-        self.grid_view = ttk.Treeview(self.body, show="headings", height=PREVIEW_ROWS)
-        scroll = ttk.Scrollbar(self.body, orient="horizontal", command=self.grid_view.xview)
+        self.preset = ttk.Frame(self.body)
+        self.preset.pack(fill="x")
+        # A fixed size, or a file with many columns would make the window wider than the screen.
+        frame = ttk.Frame(self.body, width=self.px(900))
+        self.grid_view = ttk.Treeview(frame, show="headings", height=PREVIEW_ROWS)
+        scroll = ttk.Scrollbar(frame, orient="horizontal", command=self.grid_view.xview)
         self.grid_view.configure(xscrollcommand=scroll.set)
-        self.grid_view.pack(fill="x", pady=(10, 0))
-        scroll.pack(fill="x", pady=(0, 12))
+        scroll.pack(side="bottom", fill="x")
+        self.grid_view.pack(fill="both", expand=True)
+        frame.configure(height=self.grid_view.winfo_reqheight() + scroll.winfo_reqheight())
+        frame.pack_propagate(False)
+        frame.pack(fill="x", pady=(10, 12))
         self._fields()
+        for box in self.boxes.values():
+            box.bind("<<ComboboxSelected>>", self._show_samples)
         self.show()
         self.read_file()
 
@@ -161,9 +178,9 @@ class MappingDialog(Dialog):
         bar = ttk.Frame(self.body)
         bar.pack(fill="x")
         ttk.Label(bar, text="Column names are on row").pack(side="left")
-        ttk.Spinbox(bar, from_=1, to=999, width=5, textvariable=self.header_row).pack(
-            side="left", padx=(6, 16)
-        )
+        ttk.Spinbox(
+            bar, from_=1, to=999, width=5, textvariable=self.header_row, command=self.read_file
+        ).pack(side="left", padx=(6, 16))
         self.sheet_box = None
         if self._path.suffix.lower() == ".xlsx":
             ttk.Label(bar, text="Sheet").pack(side="left")
@@ -192,23 +209,76 @@ class MappingDialog(Dialog):
         required = list(self._kind.REQUIRED)
         optional = [f for f in self._kind.AVAILABLE if f not in required]
         for row, field in enumerate(required):
-            self.boxes[field] = self._field(grid, row, 0, f"{LABELS[field]} *", self.columns[field])
+            self.boxes[field] = self._field(
+                grid, row, 0, f"{LABELS[field]} *", self.columns[field], self.samples[field]
+            )
         currency = self._field(grid, len(required), 0, "Currency *", self.currency)
         currency.configure(values=CURRENCIES, state="normal")
         decimals = self._field(grid, len(required) + 1, 0, "Amounts look like", self.decimals)
         decimals.configure(values=list(DECIMALS))
         for row, field in enumerate(optional):
-            self.boxes[field] = self._field(grid, row, 2, LABELS[field], self.columns[field])
+            self.boxes[field] = self._field(
+                grid, row, 3, LABELS[field], self.columns[field], self.samples[field]
+            )
         ttk.Label(grid, text="* required").grid(row=9, column=0, sticky="w", pady=(6, 0))
 
     @staticmethod
-    def _field(grid, row: int, column: int, label: str, variable: tk.StringVar) -> ttk.Combobox:
+    def _field(
+        grid,
+        row: int,
+        column: int,
+        label: str,
+        variable: tk.StringVar,
+        sample: tk.StringVar | None = None,
+    ) -> ttk.Combobox:
         ttk.Label(grid, text=label).grid(
             row=row, column=column, sticky="w", padx=(24 if column else 0, 8), pady=3
         )
         box = ttk.Combobox(grid, textvariable=variable, state="readonly", width=26)
         box.grid(row=row, column=column + 1, sticky="w")
+        if sample is not None:
+            ttk.Label(grid, textvariable=sample, style="Muted.TLabel", width=22).grid(
+                row=row, column=column + 2, sticky="w", padx=(6, 0)
+            )
         return box
+
+    def _show_samples(self, *_: object) -> None:
+        """An example value beside each chosen column, so that a wrong choice is easy to see."""
+        table = self.preview.table if self.preview else None
+        for field, variable in self.columns.items():
+            text = ""
+            if table and variable.get() in table.headers:
+                index = table.headers.index(variable.get())
+                values = (
+                    _one_line(row.cells[index].text)
+                    for row in table.rows[:50]
+                    if index < len(row.cells)
+                )
+                text = next((v for v in values if v), "(empty)")
+                text = f"e.g. {text if len(text) < 18 else text[:16] + '...'}"
+            self.samples[field].set(text)
+
+    def _offer_preset(self, headers: Sequence[str]) -> None:
+        for child in self.preset.winfo_children():
+            child.destroy()
+        columns = shopify.price_columns(headers) if self._kind is RetailMapping else None
+        if not columns:
+            self.preset.configure(height=1)
+            return
+
+        def use() -> None:
+            for field, column in columns.items():
+                self.columns[field].set(column)
+            self.decimals.set("1,234.56")
+            self._show_samples()
+            if not self.currency.get():
+                self.message.set("Shopify's file does not say the currency. Choose your store's.")
+
+        ttk.Label(self.preset, text="This looks like a Shopify product export.").pack(
+            side="left", pady=(10, 0)
+        )
+        self.preset_button = ttk.Button(self.preset, text="Use Shopify columns", command=use)
+        self.preset_button.pack(side="left", padx=10, pady=(10, 0))
 
     def read_file(self) -> None:
         text = self.header_row.get().strip()
@@ -246,6 +316,8 @@ class MappingDialog(Dialog):
             if wanted and wanted not in usable:
                 self._not_found.add(field)
         self._show_rows(preview)
+        self._show_samples()
+        self._offer_preset(headers)
         problem = preview.problem or ""
         if problem and len(preview.sheets) > 1 and not self.sheet.get():
             problem = "This workbook has several sheets with data. Choose one above."
@@ -266,7 +338,7 @@ class MappingDialog(Dialog):
         view.configure(columns=[str(i) for i in range(len(headers))])
         for i, header in enumerate(headers):
             view.heading(str(i), text=header or "(no name)", anchor="w")
-            view.column(str(i), width=130, minwidth=80, stretch=False)
+            view.column(str(i), width=self.px(130), minwidth=self.px(80), stretch=False)
         for row in preview.table.rows[:PREVIEW_ROWS] if preview.table else ():
             view.insert("", "end", values=[_one_line(c.text) for c in row.cells[: len(headers)]])
 
@@ -318,7 +390,7 @@ class IssueList(ttk.Frame):
         )
         for key, text, width in (("kind", "", 80), ("row", "Row", 60), ("message", "Problem", 600)):
             self.view.heading(key, text=text, anchor="w")
-            self.view.column(key, width=width, stretch=key == "message")
+            self.view.column(key, width=round(width * scale(self)), stretch=key == "message")
         scroll = ttk.Scrollbar(self, command=self.view.yview)
         self.view.configure(yscrollcommand=scroll.set)
         scroll.pack(side="right", fill="y")
@@ -349,6 +421,7 @@ class ReviewDialog(Dialog):
         heading: str,
         summary: str,
         issues: Sequence[Issue],
+        warnings: Sequence[str],
         accept: tuple[str, Callable[[], None]],
         change_columns: Callable[[], None],
     ) -> None:
@@ -360,15 +433,23 @@ class ReviewDialog(Dialog):
             ("Cancel", self.destroy),
         )
         ttk.Label(self.body, text=heading, style="Heading.TLabel").pack(anchor="w")
-        ttk.Label(self.body, text=f"{summary} {describe_issues(issues)}", wraplength=740).pack(
-            anchor="w", pady=(2, 10)
-        )
+        self.warnings = list(warnings)
+        if warnings:
+            ttk.Label(
+                self.body,
+                text="Is this the right supplier?\n" + "\n".join(warnings),
+                style="Error.TLabel",
+                wraplength=self.px(740),
+            ).pack(anchor="w", pady=(8, 4))
+        ttk.Label(
+            self.body, text=f"{summary} {describe_issues(issues)}", wraplength=self.px(740)
+        ).pack(anchor="w", pady=(2, 10))
         if issues:
             ttk.Label(
                 self.body,
                 text="Rows with problems are kept and marked for review. Nothing is guessed "
                 "or left out. You can also fix the file and choose it again.",
-                wraplength=740,
+                wraplength=self.px(740),
             ).pack(anchor="w", pady=(0, 10))
             self.issues = IssueList(self.body, issues)
             self.issues.pack(fill="both", expand=True)
@@ -389,6 +470,82 @@ class ProblemsDialog(Dialog):
             if issues:
                 IssueList(self.body, issues, height=8).pack(fill="both", expand=True, pady=(0, 12))
         self.show()
+
+
+class HistoryDialog(Dialog):
+    """Every catalog of a supplier, and a way to take a mistaken one out of the results."""
+
+    def __init__(
+        self,
+        parent: tk.Misc,
+        supplier_name: str,
+        load: Callable[[], Sequence[Snapshot]],
+        change: Callable[[Snapshot, tk.Misc], bool],
+    ) -> None:
+        super().__init__(parent, "Catalog history")
+        self._load, self._change = load, change
+        _, self.change_button = self.buttons(
+            ("Close", self.destroy), ("Archive...", self.change_chosen)
+        )
+        ttk.Label(self.body, text=f"Catalogs from {supplier_name}", style="Heading.TLabel").pack(
+            anchor="w"
+        )
+        ttk.Label(
+            self.body,
+            text="Imported a file for the wrong supplier, or the wrong file? Archive it. An "
+            "archived catalog is left out of every comparison. It is not deleted, and you can "
+            "bring it back here at any time.",
+            wraplength=self.px(700),
+        ).pack(anchor="w", pady=(2, 10))
+        frame = ttk.Frame(self.body)
+        frame.pack(fill="both", expand=True)
+        columns = (
+            ("id", "No.", 45),
+            ("imported", "Imported", 130),
+            ("file", "File", 300),
+            ("rows", "Rows", 70),
+            ("currency", "Currency", 75),
+            ("status", "Status", 100),
+        )
+        self.view = ttk.Treeview(
+            frame, columns=[c[0] for c in columns], show="headings", height=10, selectmode="browse"
+        )
+        for key, text, width in columns:
+            anchor = "e" if key == "rows" else "w"
+            self.view.heading(key, text=text, anchor=anchor)
+            self.view.column(key, width=self.px(width), anchor=anchor, stretch=key == "file")
+        self.view.tag_configure("archived", foreground="#6e7781")
+        scroll = ttk.Scrollbar(frame, command=self.view.yview)
+        self.view.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y")
+        self.view.pack(fill="both", expand=True)
+        self.view.bind("<<TreeviewSelect>>", lambda _: self._chosen())
+        self.refresh()
+        self.show()
+
+    def refresh(self) -> None:
+        chosen = self.view.selection()
+        self.snapshots = {str(s.id): s for s in self._load()}
+        self.view.delete(*self.view.get_children())
+        for key, s in reversed(self.snapshots.items()):  # newest first
+            when = datetime.fromisoformat(s.imported_at).astimezone()
+            status = "Archived" if s.archived_at else "In use"
+            values = (s.id, f"{when:%Y-%m-%d %H:%M}", s.source_name, f"{s.record_count:,}")
+            tags = ("archived",) if s.archived_at else ()
+            self.view.insert("", "end", iid=key, values=(*values, s.currency, status), tags=tags)
+        if chosen:
+            self.view.selection_set(chosen)
+        self._chosen()
+
+    def _chosen(self) -> None:
+        chosen = self.view.selection()
+        self.change_button.state(["!disabled" if chosen else "disabled"])
+        archived = bool(chosen) and self.snapshots[chosen[0]].archived_at
+        self.change_button.configure(text="Bring back" if archived else "Archive...")
+
+    def change_chosen(self) -> None:
+        if self._change(self.snapshots[self.view.selection()[0]], self):
+            self.refresh()
 
 
 def _label(options: dict[str, str | None], value: str | None, default: str) -> str:

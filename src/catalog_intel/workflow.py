@@ -34,6 +34,17 @@ def preview_file(path: Path, layout: FileLayout) -> Preview:
         return Preview(layout, sheets, problem=str(exc))
 
 
+def supplier_code(name: str, taken: set[str]) -> str:
+    """A short code for file names and the command line, made from the supplier's name."""
+    words = "".join(c if c.isascii() and c.isalnum() else " " for c in name.lower()).split()
+    base = "-".join(words) or "supplier"
+    code, number = base, 1
+    while code in taken:
+        number += 1
+        code = f"{base}-{number}"
+    return code
+
+
 def import_warnings(
     store: Store, supplier: Supplier, sha256: str, currency: str, catalog: NormalizedCatalog
 ) -> list[str]:

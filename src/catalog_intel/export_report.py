@@ -69,7 +69,7 @@ COLUMNS = (
     _Column("SKU", 16, lambda p, m: p.sku),
     _Column("Product", 34, lambda p, m: (p.new_rows or p.old_rows)[0].name),
     _Column("Change", 18, lambda p, m: CHANGE_LABELS[p.change], needs_earlier=True),
-    _Column("Needs attention", 36, attention_text),
+    _Column("Needs attention", 48, attention_text),
     _Column("Old cost", 12, lambda p, m: p.old_cost, "money", needs_earlier=True),
     _Column("New cost", 12, lambda p, m: p.new_cost, "money"),
     _Column("Cost difference", 15, lambda p, m: p.cost_difference, "money", needs_earlier=True),
@@ -202,7 +202,7 @@ def _summary(sheet: Worksheet, results: Results, shown: int, showing: str) -> No
         if isinstance(value, str):
             _text(cell, value)
             cell.alignment = WRAP
-            lines = sum(1 + len(t) // 88 for t in value.split("\n"))
+            lines = sum(1 + len(t) // 105 for t in value.split("\n"))
             sheet.row_dimensions[row].height = LINE_HEIGHT * lines
         else:
             cell.value = value
@@ -285,7 +285,7 @@ def _describe_retail(results: Results) -> str:
     if unmatched := len(results.report.unmatched_retail_skus):
         parts.append(f"{unmatched:,} for products that are in neither catalog")
     if retail.picture_rows:
-        parts.append(f"{retail.picture_rows:,} rows that only add pictures skipped")
+        parts.append(f"{retail.picture_rows:,} picture-only rows skipped")
     return f"{', '.join(parts)}\nFile fingerprint (SHA-256): {retail.source_sha256}"
 
 

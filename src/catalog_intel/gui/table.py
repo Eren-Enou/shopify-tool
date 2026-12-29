@@ -6,7 +6,16 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from ..compare import Change, ProductChange
-from ..describe import CHANGE_LABELS, GROUP_LABELS, MARGIN_LABELS, information_changes, notes
+from ..describe import (
+    CHANGE_LABELS,
+    CHECK,
+    GROUP_LABELS,
+    attention,
+    attention_text,
+    information_changes,
+    notes,
+    price_rise,
+)
 from ..pricing import Profitability, currency_unit, round_points
 from ..workflow import Results
 
@@ -20,20 +29,35 @@ class Column:
 
 
 COLUMNS = (
-    Column("sku", "SKU", 90),
-    Column("name", "Product", 170),
-    Column("change", "Change", 115),
+    Column("sku", "SKU", 80),
+    Column("name", "Product", 155),
+    Column("attention", "Needs attention", 225),
+    Column("change", "Change", 100),
     Column("old_cost", "Old cost", 70, True),
     Column("new_cost", "New cost", 70, True),
-    Column("cost_change", "Cost change", 85, True),
+    Column("cost_change", "Cost change", 82, True),
     Column("retail", "Your price", 75, True),
-    Column("old_margin", "Old margin", 80, True),
+    Column("old_margin", "Old margin", 76, True),
     Column("new_margin", "Margin", 65, True),
-    Column("margin_status", "Margin check", 115),
-    Column("minimum", "Price for target", 100, True),
+    Column("minimum", "Price for target", 98, True),
 )
 
 ALL = "all"
+ATTENTION = "attention"
+URGENT = "urgent"  # sells below cost or below the target margin
+# Shown as large figures above the table: the first six that the results have.
+HIGHLIGHTS = (
+    ATTENTION,
+    "margin:newly_below_target",
+    "margin:negative_profit",
+    "cost_increase",
+    "new",
+    "missing",
+    "margin:below_target",
+    "cost_decrease",
+    "margin:cannot_evaluate",
+    "needs_review",
+)
 
 
 @dataclass(frozen=True)
@@ -84,7 +108,7 @@ def build_filters(rows: list[Row], results: Results) -> tuple[list[Filter], list
     def count(key: str, label: str) -> Filter:
         return Filter(key, label, sum(key in r.filters for r in rows))
 
-    changes = [Filter(ALL, "All products", len(rows))]
+    changes = [Filter(ALL, "All products", len(rows)), count(ATTENTION, "Needs attention")]
     if results.comparison.old is not None:
         changes += [
             count(c.value, label)
@@ -93,8 +117,19 @@ def build_filters(rows: list[Row], results: Results) -> tuple[list[Filter], list
         ]
     margins = []
     if results.report:
-        margins = [count(f"margin:{key}", label) for key, label in GROUP_LABELS.items()]
+        margins = [
+            count(f"margin:{key}", label)
+            for key, label in GROUP_LABELS.items()
+            # Without an earlier catalog nothing can have become worse or better.
+            if results.comparison.old
+            or key not in ("newly_below_target", "deteriorated", "improved")
+        ]
     return changes, margins
+
+
+def highlights(filters: list[Filter]) -> list[Filter]:
+    found = {f.key: f for f in filters}
+    return [found[key] for key in HIGHLIGHTS if key in found][:6]
 
 
 def visible_rows(
@@ -133,6 +168,7 @@ def _row(
     cells = {
         "sku": p.sku,
         "name": name,
+        "attention": attention_text(p, m),
         "change": CHANGE_LABELS[p.change],
         "old_cost": money(figures["old_cost"], currency),
         "new_cost": money(figures["new_cost"], currency),
@@ -140,13 +176,16 @@ def _row(
         "retail": money(figures["retail"], currency),
         "old_margin": percent(figures["old_margin"]),
         "new_margin": percent(figures["new_margin"]),
-        "margin_status": MARGIN_LABELS[m.status] if m else "",
         "minimum": money(figures["minimum"], currency),
     }
-    text = ("sku", "name", "change", "margin_status")
+    text = ("sku", "name", "change")
+    why = attention(p, m)
     # Sort by the shown percentage, or the biggest price would beat the biggest change.
     sort = {**{k: cells[k].casefold() for k in text}, **figures, "cost_change": change}
+    sort["attention"] = Decimal(why[0][0]) if why else None  # most urgent first
     filters = {p.change.value} | {f"margin:{g}" for g, skus in groups.items() if p.sku in skus}
+    if why:
+        filters |= {ATTENTION, URGENT} if why[0][0] < 3 else {ATTENTION}
     return Row(
         key,
         cells,
@@ -160,6 +199,9 @@ def _row(
 
 def _details(p: ProductChange, m: Profitability | None, name: str, currency: str) -> str:
     lines = [f"{p.sku}   {name}".rstrip()]
+    # Data to be checked is explained in full by the notes below.
+    if why := [text for urgency, text in attention(p, m) if urgency < CHECK]:
+        lines.append(f"Needs attention: {'; '.join(why)}")
     if p.cost_difference:
         lines.append(
             f"Cost: {money(p.old_cost, currency)} to {money(p.new_cost, currency)} {currency} "
@@ -172,9 +214,16 @@ def _details(p: ProductChange, m: Profitability | None, name: str, currency: str
         lines.append(
             f"Gross profit per unit at your price: {before}{money(m.current_profit, currency)} now"
         )
+    if rise := price_rise(m):
+        lines.append(
+            f"To reach your target, raise your price by {money(rise, currency)}, from "
+            f"{money(m.retail_price, currency)} to {money(m.minimum_retail_price, currency)}."
+        )
     lines += [*information_changes(p), *notes(p, m)]
+    places = []
     for rows, label in ((p.old_rows, "earlier"), (p.new_rows, "latest")):
         if rows:
             numbers = ", ".join(str(r.row_number) for r in rows)
-            lines.append(f"Row {numbers} in the {label} file.")
+            places.append(f"row{'s' if len(rows) > 1 else ''} {numbers} of the {label} file")
+    lines.append(f"Found on {' and '.join(places)}.")
     return "\n".join(lines)

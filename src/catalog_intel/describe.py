@@ -9,6 +9,7 @@ from .pricing import MarginStatus, Profitability
 
 # A supplier raising a cost by this much deserves a look even while the margin holds.
 LARGE_COST_INCREASE = Decimal(10)  # percent
+CHECK = 5  # the urgency of data that has to be checked
 
 CHANGE_LABELS = {
     Change.NEW: "New",
@@ -64,8 +65,10 @@ def attention(p: ProductChange, m: Profitability | None) -> tuple[tuple[int, str
     rise = p.cost_change_percent
     if rise is not None and rise >= LARGE_COST_INCREASE:
         found.append((4, f"Cost up {rise.quantize(Decimal(1))}%"))
-    if p.notes or status is MarginStatus.NEEDS_REVIEW:
-        found.append((5, "Check the data"))
+    if p.notes:
+        found.append((CHECK, f"Check: {p.notes[0]}"))
+    elif status is MarginStatus.NEEDS_REVIEW:
+        found.append((CHECK, f"Check: {m.reasons[0]}"))
     return tuple(found)
 
 
