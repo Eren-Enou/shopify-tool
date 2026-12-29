@@ -27,6 +27,8 @@ def codes(catalog):
         (".99", ".", "0.99"),
         ("1.234,56", ",", "1234.56"),
         ("0.1234", ".", "0.1234"),
+        ("1 234,50", ",", "1234.50"),
+        ("$1\u00a0234\u202f567.5", ".", "1234567.5"),
     ],
 )
 def test_parse_money(text, separator, expected):
@@ -47,6 +49,10 @@ def test_parse_money(text, separator, expected):
         ("NaN", "recognizable"),
         ("1e5", "recognizable|currency"),
         ("4-5", "recognizable"),
+        ("12 34", "recognizable"),
+        ("1234 567", "recognizable"),
+        ("1.5 234", "recognizable"),
+        ("1 234,567", "not a valid amount"),
         ("", "recognizable"),
         ("٤", "not a valid amount"),
     ],

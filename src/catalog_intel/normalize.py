@@ -185,6 +185,12 @@ def read_money(cell: Cell, field: str, mapping: Mapping, report) -> Decimal | No
 
 def parse_money(text: str, currency: str, decimal_separator: str) -> Decimal:
     """Parse a price strictly. ValueError messages complete the sentence "The cost 'x' ..."."""
+    # "1 234,50": spaces that separate thousands, as many European files write them.
+    text = re.sub(
+        r"(?<![\d.,])[0-9]{1,3}([ \u00a0\u202f][0-9]{3})+(?!\d)",
+        lambda m: re.sub(r"\s", "", m.group()),
+        text,
+    )
     match = re.fullmatch(r"(-?)\s*([^\d\s.,-]*)\s*(-?[\d.,]+)\s*([^\d\s.,-]*)", text)
     if not match:
         raise ValueError("is not a recognizable amount")

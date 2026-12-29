@@ -7,19 +7,23 @@ import hashlib
 import io
 import re
 import zipfile
+import zlib
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from pathlib import Path
 from typing import NamedTuple
 
-import openpyxl
+from openpyxl.chartsheet import Chartsheet
+from openpyxl.reader.excel import ExcelReader
 from openpyxl.utils.exceptions import InvalidFileException
 
 from .mapping import FileLayout, Mapping
 from .model import CatalogError, Issue, IssueCode, Severity
 
 DELIMITERS = (",", ";", "\t", "|")
+# Python's default of 128 KiB refuses files with long product descriptions.
+csv.field_size_limit(16 * 1024 * 1024)
 
 
 class Cell(NamedTuple):
@@ -174,21 +178,32 @@ def sheets_with_data(path: Path) -> tuple[str, ...]:
         return tuple(_filled_sheets(book))
 
 
+class _Reader(ExcelReader):
+    def read_chartsheet(self, sheet, rel) -> None:
+        # openpyxl fails on some charts. A chart sheet has no rows, so only its place is kept.
+        self.wb._sheets.append(Chartsheet(parent=self.wb, title=sheet.name))
+
+
 @contextmanager
 def _workbook(data: bytes, name: str, formulas: bool = False):
     book = None
     try:
-        book = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=not formulas)
+        reader = _Reader(io.BytesIO(data), read_only=True, data_only=not formulas)
+        reader.read()
+        book = reader.wb
         yield book
     except (
         InvalidFileException,
         zipfile.BadZipFile,
-        KeyError,
+        zlib.error,
+        LookupError,
         ValueError,
         TypeError,
         AttributeError,
         SyntaxError,  # xml ParseError
         OSError,
+        EOFError,
+        RuntimeError,  # an encrypted part
     ) as exc:
         raise CatalogError(
             f"'{name}' could not be opened as an Excel workbook. It may be damaged or "

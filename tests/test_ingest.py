@@ -1,5 +1,6 @@
 from dataclasses import replace
 
+import openpyxl
 import pytest
 
 from catalog_intel.ingest import read_table
@@ -100,6 +101,18 @@ def test_xlsx_several_sheets_need_a_choice(write_xlsx, mapping):
 def test_unusable_files(write_csv, mapping, name, content, message):
     with pytest.raises(CatalogError, match=message):
         read_table(write_csv(content, name), mapping)
+
+
+def test_chart_sheets_and_long_cells_are_not_a_problem(tmp_path, write_csv, mapping):
+    book = openpyxl.Workbook()
+    for row in (["SKU", "Name", "Cost"], ["A", "x", 1]):
+        book.active.append(row)
+    book.create_chartsheet("Chart")
+    book.save(tmp_path / "chart.xlsx")
+    assert texts(read_table(tmp_path / "chart.xlsx", mapping)) == [["A", "x", "1"]]
+
+    table = read_table(write_csv(f"SKU,Name,Cost\nA,{'x' * 200_000},1\nB,y,2\n"), mapping)
+    assert [r.cells[0].text for r in table.rows] == ["A", "B"]
 
 
 def test_missing_file(tmp_path, mapping):
