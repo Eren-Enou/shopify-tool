@@ -4,12 +4,14 @@ import shutil
 import time
 import tkinter as tk
 from pathlib import Path
+from tkinter import ttk
 
 import openpyxl
 import pytest
 
 from catalog_intel.gui import app as app_module
 from catalog_intel.gui.app import App
+from catalog_intel.gui.dialogs import Dialog
 from catalog_intel.gui.table import money, visible_rows
 from catalog_intel.model import CatalogError
 from catalog_intel.store import Store, UnusableHistory
@@ -134,6 +136,7 @@ def test_full_workflow(gui):
     gui.add_supplier()
     assert app.supplier.code == "northwind-home"
     assert app.guide.title == "Import the first catalog from Northwind Home"
+    assert app.guide.winfo_manager() and not app.results_view.winfo_manager()
 
     # The first file has no saved mapping, so nothing is chosen yet.
     dialog = gui.open_import(JANUARY)
@@ -147,6 +150,7 @@ def test_full_workflow(gui):
     gui.map_columns()
     gui.accept()
     assert len(gui.shown()) == 10 and app.results.comparison.old is None
+    assert app.results_view.winfo_manager() and not app.guide.winfo_manager()
 
     # The second goes straight to the review, and nothing is saved before it is accepted.
     review = gui.open_import(FEBRUARY)
@@ -504,6 +508,32 @@ def test_supplier_names(gui):
     app.dialog.submit()
     gui.settle()
     assert app.supplier.name == "Nihon" and app.supplier_name.get() == "Nihon"
+
+
+def test_enter_presses_the_focused_button_or_the_default(gui):
+    dialog = Dialog(gui.root, "Test")
+    dialog.transient("")  # shown by itself: keys only reach a visible window
+    dialog.deiconify()
+    pressed = []
+    main, cancel = dialog.buttons(
+        ("Import", lambda: pressed.append("main")), ("Cancel", lambda: pressed.append("cancel"))
+    )
+    entry = ttk.Entry(dialog.body)
+    entry.pack()
+    assert str(main.cget("default")) == "active"
+
+    def press(widget):
+        dialog.update()
+        widget.focus_force()
+        widget.event_generate("<Return>")
+        dialog.update()
+
+    press(entry)
+    press(cancel)
+    dialog.set_default(None)
+    press(entry)
+    press(main)
+    assert pressed == ["main", "cancel", "main"]
 
 
 def test_damaged_history_is_kept_when_a_backup_replaces_it(tmp_path):

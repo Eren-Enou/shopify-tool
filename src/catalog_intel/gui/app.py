@@ -375,6 +375,7 @@ class App:
                     done(result)
                 except Exception as exc:
                     self.report(exc)
+                self._reveal_results()
         except queue.Empty:
             pass
         self._poll_timer = self.root.after(40, self._poll)
@@ -462,11 +463,15 @@ class App:
         self._show_guide()
         self.load()
 
+    def _reveal_results(self) -> None:
+        """Drawing the results takes a moment, so they are only shown when they are filled in."""
+        if self.snapshots and not self.pending and not self.results_view.winfo_manager():
+            self.results_view.pack(fill="both", expand=True)
+
     def _show_guide(self) -> None:
         """What to do next, in place of the results, until there are any."""
         if self.snapshots:
-            self.guide.pack_forget()
-            self.results_view.pack(fill="both", expand=True)
+            self.guide.pack_forget()  # the results appear once they are loaded
             return
         self.results_view.pack_forget()
         self.guide.pack(fill="both", expand=True)

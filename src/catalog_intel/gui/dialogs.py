@@ -69,8 +69,20 @@ class Dialog(tk.Toplevel):
             button = ttk.Button(bar, text=text, command=command)
             button.pack(side="right", padx=(8, 0))
             made.append(button)
-        made[0].configure(default="active")
+        self.set_default(made[0])
         return made
+
+    def set_default(self, default: ttk.Button | None) -> None:
+        """Enter presses the button that has the focus, or else the default one, if any."""
+        if default is not None:
+            default.configure(default="active")
+
+        def enter(event: tk.Event) -> None:
+            button = event.widget if isinstance(event.widget, ttk.Button) else default
+            if button is not None:
+                button.invoke()
+
+        self.bind("<Return>", enter)
 
 
 class SupplierDialog(Dialog):
@@ -92,7 +104,6 @@ class SupplierDialog(Dialog):
         ttk.Label(
             self.body, textvariable=self.message, style="Error.TLabel", wraplength=self.px(340)
         ).pack(anchor="w", pady=(6, 0))
-        self.bind("<Return>", lambda _: self.submit())
         self.show()
         entry.focus_set()
         entry.select_range(0, "end")
@@ -435,6 +446,8 @@ class ReviewDialog(Dialog):
         ttk.Label(self.body, text=heading, style="Heading.TLabel").pack(anchor="w")
         self.warnings = list(warnings)
         if warnings:
+            self.accept_button.configure(default="normal")
+            self.set_default(None)  # a doubtful import must be chosen deliberately
             ttk.Label(
                 self.body,
                 text="Is this the right supplier?\n" + "\n".join(warnings),
