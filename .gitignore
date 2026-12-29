@@ -20,6 +20,8 @@ dist/
 *.xls
 !examples/*.csv
 !examples/*.xlsx
+!examples/demo/*.csv
+!examples/demo/*.xlsx
 
 # Comparison reports and personal mappings saved in the project folder
 /*.json
