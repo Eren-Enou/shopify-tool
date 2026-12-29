@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from .compare import Change, ProductChange
 from .pricing import MarginStatus, Profitability
+
+# A supplier raising a cost by this much deserves a look even while the margin holds.
+LARGE_COST_INCREASE = Decimal(10)  # percent
 
 CHANGE_LABELS = {
     Change.NEW: "New",
@@ -38,6 +43,41 @@ FIELD_LABELS = {
     "description": "Description",
     "msrp": "Supplier list price (MSRP)",
 }
+
+
+def attention(p: ProductChange, m: Profitability | None) -> tuple[tuple[int, str], ...]:
+    """Why a product needs the merchant's attention: (urgency, reason), most urgent first.
+
+    Empty when nothing does. A product the merchant has no price for is not a problem in itself.
+    """
+    found = []
+    status = m.status if m else None
+    if m and m.current_profit is not None and m.current_profit < 0:
+        found.append((0, "Sells below cost"))
+    elif status is MarginStatus.BELOW_TARGET:
+        if m.newly_below_target:
+            found.append((1, "Fell below target margin"))
+        else:
+            found.append((2, "Below target margin"))
+    if p.change is Change.MISSING and m and m.in_retail_file:
+        found.append((3, "You sell it, but it is not in the latest file"))
+    rise = p.cost_change_percent
+    if rise is not None and rise >= LARGE_COST_INCREASE:
+        found.append((4, f"Cost up {rise.quantize(Decimal(1))}%"))
+    if p.notes or status is MarginStatus.NEEDS_REVIEW:
+        found.append((5, "Check the data"))
+    return tuple(found)
+
+
+def attention_text(p: ProductChange, m: Profitability | None) -> str:
+    return "; ".join(text for _, text in attention(p, m))
+
+
+def price_rise(m: Profitability | None) -> Decimal | None:
+    """How much to add to a price that is below target. None when no rise is needed or known."""
+    if m is None or m.status is not MarginStatus.BELOW_TARGET:
+        return None
+    return m.minimum_retail_price - m.retail_price
 
 
 def information_changes(p: ProductChange) -> list[str]:

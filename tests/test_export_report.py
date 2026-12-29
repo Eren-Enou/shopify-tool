@@ -55,6 +55,7 @@ def test_full_report(tmp_path):
         "SKU": "00101",
         "Product": "Stoneware Mug",
         "Change": "Cost up",
+        "Needs attention": "Fell below target margin; Cost up 10%",
         "Old cost": 4.5,
         "New cost": 4.95,
         "Cost difference": 0.45,
@@ -65,8 +66,8 @@ def test_full_report(tmp_path):
         "Old gross margin": 0.4375,
         "Gross margin": 0.38125,
         "Margin check": "Below target",
-        "Newly below target": "Yes",
         "Lowest price for target": 8.25,
+        "Raise price by": 0.25,
         "Details changed": None,
         "Notes": None,
     }
@@ -96,6 +97,33 @@ def test_unknown_values_are_empty_not_zero(tmp_path):
         assert row["Notes"].value
 
 
+def test_attention_sheet_lists_the_most_urgent_first(tmp_path):
+    results = results_for(tmp_path, CATALOGS)
+    path = tmp_path / "r.xlsx"
+    write_report(path, results, all_skus(results), "All products")
+    book = openpyxl.load_workbook(path)
+    header, *rows = book["Needs attention"].values
+    assert {r[0]: r[2] for r in rows} == {
+        "CN-310": "Sells below cost",
+        "00101": "Fell below target margin; Cost up 10%",
+        "00103": "Below target margin",
+        "00104": "You sell it, but it is not in the latest file",
+        "CN-311": "You sell it, but it is not in the latest file",
+        "GL-201": "Check the data",
+        "GL-202": "Check the data",
+    }
+    assert [r[0] for r in rows][:3] == ["CN-310", "00101", "00103"]
+    assert dict(zip(header, rows[0], strict=True))["Raise price by"] == 3.84
+    summary = {r[0]: r[1] for r in book["Summary"].values}
+    assert summary["Total"] == 7
+    assert results.comparison.new.source_sha256 in summary["Latest catalog"]
+    assert "1 for products that are in neither catalog" in summary["Your prices"]
+
+    write_report(path, results, ["00105"], "Search")
+    rows = list(openpyxl.load_workbook(path)["Needs attention"].values)
+    assert rows[1][0] == "None of the exported products needs attention."
+
+
 def test_only_chosen_products_in_the_given_order(tmp_path):
     results = results_for(tmp_path, CATALOGS)
     path = tmp_path / "r.xlsx"
@@ -112,7 +140,13 @@ def test_columns_without_meaning_are_left_out(tmp_path):
     results = results_for(tmp_path, CATALOGS[:1], retail=None)
     path = tmp_path / "r.xlsx"
     write_report(path, results, all_skus(results), "All products")
-    assert list(read_products(path)["00101"]) == ["SKU", "Product", "New cost", "Notes"]
+    assert list(read_products(path)["00101"]) == [
+        "SKU",
+        "Product",
+        "Needs attention",
+        "New cost",
+        "Notes",
+    ]
     summary = {r[0]: r[1] for r in openpyxl.load_workbook(path)["Summary"].values}
     assert "first catalog" in summary["Compared with"] and "Cost up" not in summary
 

@@ -13,7 +13,6 @@ wheels = [
 
 [[package]]
 name = "catalog-intel"
-version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "openpyxl" },
@@ -35,7 +34,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.9" },
 ]
-provides-extras = ["dev", "build"]
+provides-extras = ["build", "dev"]
 
 [[package]]
 name = "colorama"

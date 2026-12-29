@@ -49,6 +49,7 @@ class Profitability:
     status: MarginStatus
     trend: Trend
     newly_below_target: bool = False
+    in_retail_file: bool = False  # even if its price there cannot be used
     retail_price: Decimal | None = None
     previous_profit: Decimal | None = None
     current_profit: Decimal | None = None
@@ -229,6 +230,7 @@ def _evaluate(
         status=status,
         trend=trend,
         newly_below_target=newly_below,
+        in_retail_file=bool(price_rows),
         retail_price=retail,
         previous_profit=old_profit,
         current_profit=new_profit,

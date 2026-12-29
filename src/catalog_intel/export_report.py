@@ -18,16 +18,21 @@ from openpyxl.styles.cell_style import StyleArray
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
+from . import __version__
 from .compare import Change, ProductChange
 from .describe import (
     CHANGE_LABELS,
     GROUP_LABELS,
+    LARGE_COST_INCREASE,
     MARGIN_LABELS,
+    attention,
+    attention_text,
     information_changes,
     notes,
+    price_rise,
 )
 from .model import CatalogError, Issue, Severity, Snapshot
-from .pricing import MarginStatus, Profitability, currency_unit
+from .pricing import Profitability, currency_unit
 from .workflow import Results
 
 HEADER_FILL = PatternFill("solid", fgColor="E8EEF4")
@@ -64,6 +69,7 @@ COLUMNS = (
     _Column("SKU", 16, lambda p, m: p.sku),
     _Column("Product", 34, lambda p, m: (p.new_rows or p.old_rows)[0].name),
     _Column("Change", 18, lambda p, m: CHANGE_LABELS[p.change], needs_earlier=True),
+    _Column("Needs attention", 36, attention_text),
     _Column("Old cost", 12, lambda p, m: p.old_cost, "money", needs_earlier=True),
     _Column("New cost", 12, lambda p, m: p.new_cost, "money"),
     _Column("Cost difference", 15, lambda p, m: p.cost_difference, "money", needs_earlier=True),
@@ -89,23 +95,32 @@ COLUMNS = (
     _Column("Gross margin", 14, lambda p, m: m.current_margin, "percent", needs_margins=True),
     _Column("Margin check", 18, lambda p, m: MARGIN_LABELS[m.status], needs_margins=True),
     _Column(
-        "Newly below target",
-        19,
-        lambda p, m: "Yes" if m.newly_below_target else None,
-        needs_earlier=True,
-        needs_margins=True,
-    ),
-    _Column(
         "Lowest price for target",
         22,
         lambda p, m: m.minimum_retail_price,
         "money",
         needs_margins=True,
     ),
+    _Column("Raise price by", 15, lambda p, m: price_rise(m), "money", needs_margins=True),
     _Column(
         "Details changed", 50, lambda p, m: "\n".join(information_changes(p)), needs_earlier=True
     ),
     _Column("Notes", 72, lambda p, m: "\n".join(notes(p, m))),
+)
+
+ATTENTION_HEADINGS = (
+    "SKU",
+    "Product",
+    "Needs attention",
+    "Old cost",
+    "New cost",
+    "Cost change",
+    "Your price",
+    "Old gross margin",
+    "Gross margin",
+    "Lowest price for target",
+    "Raise price by",
+    "Notes",
 )
 
 
@@ -129,7 +144,8 @@ def write_report(
 
     book = Workbook()
     _summary(book.active, results, len(skus), showing)
-    _products(book.create_sheet("Products"), results, skus)
+    _attention(book.create_sheet("Needs attention"), results, skus)
+    _products(book.create_sheet("Products"), results, skus, COLUMNS)
     _problems(book.create_sheet("Problems"), results)
     _save(book, path)
 
@@ -174,7 +190,7 @@ def _summary(sheet: Worksheet, results: Results, shown: int, showing: str) -> No
     comparison, report = results.comparison, results.report
     new = comparison.new
     sheet.column_dimensions["A"].width = 30
-    sheet.column_dimensions["B"].width = 80
+    sheet.column_dimensions["B"].width = 92
     _fit_width(sheet)
 
     def line(label: str, value: object = None, number_format: str | None = None) -> Cell:
@@ -186,6 +202,8 @@ def _summary(sheet: Worksheet, results: Results, shown: int, showing: str) -> No
         if isinstance(value, str):
             _text(cell, value)
             cell.alignment = WRAP
+            lines = sum(1 + len(t) // 88 for t in value.split("\n"))
+            sheet.row_dimensions[row].height = LINE_HEIGHT * lines
         else:
             cell.value = value
             cell.alignment = TEXT
@@ -199,8 +217,8 @@ def _summary(sheet: Worksheet, results: Results, shown: int, showing: str) -> No
 
     _text(sheet["A1"], f"Catalog report: {new.supplier.name}")
     sheet["A1"].font = TITLE
-    line("Created", f"{datetime.now():%Y-%m-%d %H:%M}")
-    line("Latest catalog", _describe_snapshot(new))
+    line("Created", f"{datetime.now():%Y-%m-%d %H:%M}, Supplier Catalog Intelligence {__version__}")
+    line("Latest catalog", _describe_snapshot(new, results.catalog_issues))
     line(
         "Compared with",
         _describe_snapshot(comparison.old)
@@ -210,12 +228,22 @@ def _summary(sheet: Worksheet, results: Results, shown: int, showing: str) -> No
     line("Currency", new.currency)
     line("Products in this report", f"{shown:,} of {len(comparison.changes):,}. Showing: {showing}")
     if report:
-        line("Your prices", report.retail.source_name)
+        line("Your prices", _describe_retail(results))
         line("Target gross margin", report.target_margin, PERCENT)
     elif results.retail_problem:
         line("Margins", f"Not included. {results.retail_problem}")
 
     # Counts always cover the whole comparison, whatever part of it was exported.
+    section("All products that need attention")
+    margins = {m.product.sku: m for m in report.products} if report else {}
+    reasons = [r for p in comparison.changes for r in attention(p, margins.get(p.sku))[:1]]
+    line("Total", len(reasons))
+    line(
+        "What this means",
+        "Sold below cost or below the target margin, sold by you but not in the latest file, cost "
+        f"up by {LARGE_COST_INCREASE}% or more, or data that has to be checked. The Needs "
+        "attention sheet lists those among the exported products, most urgent first.",
+    )
     if comparison.old:
         section("All products by catalog change")
         counts = comparison.counts()
@@ -243,17 +271,51 @@ def _summary(sheet: Worksheet, results: Results, shown: int, showing: str) -> No
             )
 
 
-def _describe_snapshot(snapshot: Snapshot) -> str:
+def _describe_snapshot(snapshot: Snapshot, issues: Sequence[Issue] = ()) -> str:
     when = datetime.fromisoformat(snapshot.imported_at).astimezone()
-    return f"{snapshot.source_name}, imported {when:%Y-%m-%d}, {snapshot.record_count:,} rows"
+    text = f"{snapshot.source_name}, imported {when:%Y-%m-%d}, {snapshot.record_count:,} rows"
+    if issues:
+        text += f", {len(issues):,} problems (see the Problems sheet)"
+    return f"{text}\nFile fingerprint (SHA-256): {snapshot.source_sha256}"
 
 
-def _products(sheet: Worksheet, results: Results, skus: Sequence[str]) -> None:
+def _describe_retail(results: Results) -> str:
+    retail = results.report.retail
+    parts = [retail.source_name, f"{len(retail.prices):,} prices"]
+    if unmatched := len(results.report.unmatched_retail_skus):
+        parts.append(f"{unmatched:,} for products that are in neither catalog")
+    if retail.picture_rows:
+        parts.append(f"{retail.picture_rows:,} rows that only add pictures skipped")
+    return f"{', '.join(parts)}\nFile fingerprint (SHA-256): {retail.source_sha256}"
+
+
+def _attention(sheet: Worksheet, results: Results, skus: Sequence[str]) -> None:
+    margins = {m.product.sku: m for m in results.report.products} if results.report else {}
+    chosen = set(skus)
+    found = {}
+    for product in results.comparison.changes:
+        margin = margins.get(product.sku)
+        if product.sku in chosen and (reasons := attention(product, margin)):
+            # The most urgent reason first, and within it the thinnest margin.
+            known = margin is not None and margin.current_margin is not None
+            found[product.sku] = (reasons[0][0], margin.current_margin if known else 1)
+    columns = sorted(
+        (c for c in COLUMNS if c.heading in ATTENTION_HEADINGS),
+        key=lambda c: ATTENTION_HEADINGS.index(c.heading),
+    )
+    _products(sheet, results, sorted(found, key=found.get), columns)
+    if not found:
+        _text(sheet.cell(2, 1), "None of the exported products needs attention.")
+
+
+def _products(
+    sheet: Worksheet, results: Results, skus: Sequence[str], available: Sequence[_Column]
+) -> None:
     comparison, report = results.comparison, results.report
     unit = currency_unit(comparison.new.currency)
     columns = [
         c
-        for c in COLUMNS
+        for c in available
         if (comparison.old or not c.needs_earlier) and (report or not c.needs_margins)
     ]
     _header(sheet, [(c.heading, c.width) for c in columns])
@@ -265,14 +327,12 @@ def _products(sheet: Worksheet, results: Results, skus: Sequence[str]) -> None:
     styles: dict[tuple, StyleArray] = {}
     for row, sku in enumerate(skus, start=2):
         product, margin = products[sku], margins.get(sku)
-        attention = product.change is Change.NEEDS_REVIEW or (
-            margin is not None and margin.status is MarginStatus.BELOW_TARGET
-        )
+        flagged = bool(attention(product, margin)) and available is COLUMNS
         lines = 1
         for number, column in enumerate(columns, start=1):
             value = column.value(product, margin)
             empty = value is None or value == ""  # unknown is left empty, never written as zero
-            if empty and not attention:
+            if empty and not flagged:
                 continue
             cell = sheet.cell(row, number)
             number_format, quoted = "General", False
@@ -284,7 +344,7 @@ def _products(sheet: Worksheet, results: Results, skus: Sequence[str]) -> None:
             elif not empty:
                 number_format = _set_number(cell, value, unit if column.kind == "money" else None)
             # Styling cells one by one is most of the work in a large report, so reuse styles.
-            key = (column, number_format, quoted, attention)
+            key = (column, number_format, quoted, flagged)
             if key not in styles:
                 cell.number_format = number_format
                 cell.quotePrefix = quoted
@@ -292,7 +352,7 @@ def _products(sheet: Worksheet, results: Results, skus: Sequence[str]) -> None:
                     cell.alignment = WRAP if column.width > 40 else TEXT
                 else:
                     cell.alignment = TOP
-                if attention:
+                if flagged:
                     cell.fill = ATTENTION_FILL
                 styles[key] = cell._style
             cell._style = copy(styles[key])
@@ -333,7 +393,7 @@ def _header(sheet: Worksheet, columns: Sequence[tuple[str, int]]) -> None:
 
 
 def _finish(sheet: Worksheet, columns: int, rows: int) -> None:
-    sheet.freeze_panes = "B2" if sheet.title == "Products" else "A2"
+    sheet.freeze_panes = "A2" if sheet.title == "Problems" else "B2"
     sheet.auto_filter.ref = f"A1:{get_column_letter(columns)}{rows}"
     sheet.print_title_rows = "1:1"
     sheet.page_setup.orientation = "landscape"

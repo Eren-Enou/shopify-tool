@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "catalog-intel"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Local-first supplier catalog history and comparison"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -20,6 +20,9 @@ catalog-intel = "catalog_intel.cli:main"
 
 [project.gui-scripts]
 catalog-intel-gui = "catalog_intel.gui.app:main"
+
+[tool.hatch.version]
+path = "src/catalog_intel/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/catalog_intel"]
