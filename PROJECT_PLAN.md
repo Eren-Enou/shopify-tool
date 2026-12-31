@@ -18,6 +18,13 @@ converter.
 | Histories of all earlier versions open | Databases in `tests/data` |
 | The packaged application runs with Python removed from the search path | Self-test of the build |
 
+Release candidate 1.0.0rc2 was built from commit `80dc3df`; a separate clone gave identical files.
+
+| File in `dist` (not published) | SHA-256 |
+| --- | --- |
+| `SupplierCatalogIntelligence-1.0.0rc2-evaluation.zip` | `0c281cda18ca0b5033b6cfc68134553e45c58df77672e559b4aefd6b81a0beb8` |
+| `SupplierCatalogIntelligence-1.0.0rc2-windows-x64.zip` | `b0d1d8af2180c5ac780ae6fac355d783daf90dea153e7930d831a67ef1a8c6f8` |
+
 **Commercial demand: unverified.** Nobody outside the project has used the application, and no one has
 been asked to pay. Not known: whether retailers have this problem often enough, whether their lists come
 as Excel or CSV files, and whether $39–49 is acceptable. The synthetic scenarios are not external

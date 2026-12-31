@@ -27,7 +27,7 @@ Read `PROJECT_PLAN.md` for scope and status. Setup and commands are in `README.m
 `packaging/release.py` builds the release. The version is in `src/catalog_intel/__init__.py`.
 
 `docs/evaluation` goes to external testers with the build; `docs/launch` is for the owner. Screenshots
-come from the running application and show only the files in `examples/demo`. State only what was
+come from the running application and show only made-up products. State only what was
 tested, and keep testers' answers out of the repository.
 
 Each export has its own `export_*.py`. Keep Shopify details out of the other modules.
