@@ -3,12 +3,14 @@
 import shutil
 import time
 import tkinter as tk
+import tkinter.font
 from pathlib import Path
 from tkinter import ttk
 
 import openpyxl
 import pytest
 
+from catalog_intel.demo import NEXT_CATALOG, TIPS
 from catalog_intel.gui import app as app_module
 from catalog_intel.gui.app import App
 from catalog_intel.gui.dialogs import Dialog
@@ -536,6 +538,39 @@ def test_demonstration_is_separate_from_the_merchants_history(gui):
     app.open_demo()  # opening it again starts afresh
     gui.settle()
     assert len(app.suppliers) == 1
+
+
+def test_demonstration_steps(gui):
+    app = gui.app
+    app.open_demo()
+    gui.settle()
+    assert "step 1 of 6" in app.tip_title.get() and app.last_tip_button.instate(["disabled"])
+    font = tk.font.nametofont("TkDefaultFont", root=gui.root)
+    for tip in TIPS:
+        assert app.tip_text.get() == tip
+        assert font.measure(tip) < 2 * 0.9 * app.px(700)  # two lines in the smallest window
+        app.next_tip_button.invoke()
+    assert "step 6 of 6" in app.tip_title.get() and app.next_tip_button.instate(["disabled"])
+    # The live part: the saved columns are used, so the review comes at once.
+    dialog = gui.open_import(EXAMPLES / "demo" / NEXT_CATALOG)
+    assert dialog.warnings == [] and dialog.accept_button.cget("text") == "Import"
+    gui.accept()
+    assert len(app.snapshots) == 3 and gui.messages == []
+    app.close_demo()
+    gui.settle()
+    app.open_demo()
+    gui.settle()
+    assert "step 1 of 6" in app.tip_title.get() and len(app.snapshots) == 2
+
+
+def test_margins_stay_in_view_when_the_window_is_narrow(gui):
+    table = gui.app.table
+    total = {}
+    for width in (900, 990, 1300):
+        gui.app._fit_columns(gui.app.px(width))
+        total[width] = sum(table.column(c, "width") for c in table.cget("columns"))
+    assert total[990] <= gui.app.px(990) and total[1300] <= gui.app.px(1300)
+    assert total[900] < total[990]  # at the narrowest, the table scrolls
 
 
 def test_supplier_names(gui):

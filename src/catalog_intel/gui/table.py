@@ -26,12 +26,13 @@ class Column:
     heading: str
     width: int
     numeric: bool = False
+    narrowest: int = 0  # above 0 for a column that follows the width of the window
 
 
 COLUMNS = (
     Column("sku", "SKU", 80),
-    Column("name", "Product", 155),
-    Column("attention", "Needs attention", 225),
+    Column("name", "Product", 155, narrowest=105),
+    Column("attention", "Needs attention", 225, narrowest=150),
     Column("change", "Change", 100),
     Column("old_cost", "Old cost", 70, True),
     Column("new_cost", "New cost", 70, True),

@@ -187,17 +187,41 @@ class App:
         bind("<F1>", lambda _: self.open_guide())
 
     def _demo_banner(self) -> None:
+        """What to look at, step by step. It stays visible while the viewer tries each step."""
         self.banner = tk.Frame(self.root, background=ACCENT)
-        tk.Label(
-            self.banner,
-            text="Demonstration with made-up products. Nothing here touches your own history.",
-            background=ACCENT,
-            foreground="white",
-        ).pack(side="left", padx=self.px(12), pady=self.px(6))
         self.leave_demo_button = ttk.Button(
             self.banner, text="Close the demonstration", command=self.close_demo
         )
-        self.leave_demo_button.pack(side="right", padx=self.px(12), pady=self.px(4))
+        self.leave_demo_button.pack(side="right", padx=self.px(12), pady=self.px(8))
+        self.next_tip_button = ttk.Button(
+            self.banner, text="Next", command=lambda: self.show_tip(self.tip + 1), width=8
+        )
+        self.next_tip_button.pack(side="right", pady=self.px(8))
+        self.last_tip_button = ttk.Button(
+            self.banner, text="Back", command=lambda: self.show_tip(self.tip - 1), width=8
+        )
+        self.last_tip_button.pack(side="right", padx=self.px(8), pady=self.px(8))
+        words = tk.Frame(self.banner, background=ACCENT)
+        words.pack(side="left", fill="x", expand=True, padx=self.px(12), pady=self.px(6))
+        self.tip = 0
+        self.tip_title, self.tip_text = tk.StringVar(), tk.StringVar()
+        colors = {"background": ACCENT, "foreground": "white", "anchor": "w", "justify": "left"}
+        title = tk.Label(words, textvariable=self.tip_title, font=("Segoe UI", 9, "bold"), **colors)
+        title.pack(fill="x")
+        # Always two lines high, so that nothing moves from one step to the next.
+        text = tk.Label(words, textvariable=self.tip_text, height=2, **{**colors, "anchor": "nw"})
+        text.pack(fill="x")
+        text.bind("<Configure>", lambda e: text.configure(wraplength=e.width - self.px(8)))
+
+    def show_tip(self, number: int) -> None:
+        self.tip = number
+        self.tip_title.set(
+            f"Demonstration with made-up products, step {number + 1} of {len(demo.TIPS)}"
+        )
+        self.tip_text.set(demo.TIPS[number])
+        self.last_tip_button.state(["!disabled" if number else "disabled"])
+        last = number == len(demo.TIPS) - 1
+        self.next_tip_button.state(["disabled" if last else "!disabled"])
 
     def _toolbar(self) -> None:
         bar = self.toolbar = ttk.Frame(self.root, padding=(12, 10, 12, 4))
@@ -344,14 +368,24 @@ class App:
                 width=self.px(c.width),
                 minwidth=self.px(50),
                 anchor=anchor,
-                stretch=c.key in ("name", "attention"),
+                stretch=False,
             )
+        self.table.bind("<Configure>", lambda event: self._fit_columns(event.width))
         self.table.tag_configure(URGENT, foreground=URGENT_COLOR)
         self.table.tag_configure(ATTENTION, foreground=REVIEW_COLOR)
         self.table.bind("<<TreeviewSelect>>", lambda _: self._show_detail())
         self.nothing = ttk.Label(
             self.table, text="No products match.", background="white", style="Muted.TLabel"
         )
+
+    def _fit_columns(self, width: int) -> None:
+        """Let the two text columns take what is left, so that the margins stay in view."""
+        spare = width - self.px(sum(c.width for c in COLUMNS)) - self.px(4)
+        for c in COLUMNS:
+            if c.narrowest:
+                share = c.width / sum(o.width for o in COLUMNS if o.narrowest)
+                wanted = self.px(c.width) + int(spare * share)
+                self.table.column(c.key, width=max(self.px(c.narrowest), wanted))
 
     # --- background work ------------------------------------------------------------------
 
@@ -963,7 +997,11 @@ class App:
     # --- other ----------------------------------------------------------------------------
 
     def _ask_file(self, title: str) -> Path | None:
-        name = filedialog.askopenfilename(parent=self.root, title=title, filetypes=FILE_TYPES)
+        # Windows remembers the last folder by itself. The demonstration starts at its own files.
+        start = {"initialdir": demo.demo_folder()} if self._own_db else {}
+        name = filedialog.askopenfilename(
+            parent=self.root, title=title, filetypes=FILE_TYPES, **start
+        )
         return Path(name) if name else None
 
     def back_up(self) -> None:
@@ -1038,6 +1076,7 @@ class App:
         def done(_: object) -> None:
             self._own_db = self.db_path
             self._use(path)
+            self.show_tip(0)
             self.banner.pack(fill="x", before=self.toolbar)
 
         self.run("Preparing the demonstration...", lambda: demo.create(path), done)
@@ -1111,6 +1150,8 @@ class App:
 
     def close(self) -> None:
         self.root.after_cancel(self._poll_timer)
+        if self._search_timer:
+            self.root.after_cancel(self._search_timer)
         self._worker.shutdown(wait=True)  # let an import in progress finish saving
         gc.enable()
         self.store.close()

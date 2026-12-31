@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from .compare import Change, Comparison, ProductChange
 from .pricing import MarginStatus, Profitability, ProfitabilityReport
@@ -79,7 +79,7 @@ def cautions(comparison: Comparison, report: ProfitabilityReport | None) -> list
     if report and report.shared_skus:
         found.append(
             f"{_count(len(report.shared_skus), 'SKU')} also {_belongs(len(report.shared_skus))} to "
-            "another supplier, and your price file covers both. No margin is shown for them. Use a "
+            "another supplier, and your price file covers both. No margin is shown there. Use a "
             "price file with only this supplier's products."
         )
     return found
@@ -115,7 +115,7 @@ def attention(p: ProductChange, m: Profitability | None) -> tuple[tuple[int, str
         found.append((3, "You sell it, but it is not in the latest file"))
     rise = p.cost_change_percent
     if rise is not None and rise >= LARGE_COST_INCREASE:
-        found.append((4, f"Cost up {rise.quantize(Decimal(1))}%"))
+        found.append((4, f"Cost up {rise.quantize(Decimal(1), ROUND_HALF_UP)}%"))
     if p.notes:
         found.append((CHECK, f"Check: {p.notes[0]}"))
     elif status is MarginStatus.NEEDS_REVIEW:

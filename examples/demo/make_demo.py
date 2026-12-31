@@ -2,7 +2,8 @@
 
 Every company, product and price here is made up. The story: Juniper Lane, a small shop, gets a new
 price list from its supplier Harbor & Pine. Candles quietly went up by about a quarter, linens by a
-few percent, and two products the shop sells are gone.
+few percent, and two products the shop sells are gone. A third list, for January, is there to be
+imported during the demonstration. It corrects December's mistakes and raises throws and rugs.
 """
 
 import csv
@@ -57,6 +58,15 @@ PRODUCTS = [
 # Listed twice at different costs in December, so the app must not pick one.
 REPEATED = ("HM-520", "Seagrass Basket, Small (new weave)", "Home", "10.40")
 
+# What the January list has instead of the December cost.
+JANUARY = {
+    "HM-511": "17.40",
+    "HM-520": "10.40",
+    "TX-300": "54.00",
+    "TX-301": "54.00",
+    "TX-320": "23.90",
+}
+
 SHOPIFY = (
     "Title,URL handle,Description,Vendor,Type,Published on online store,Status,SKU,Option1 name,"
     "Option1 value,Price,Compare-at price,Charge tax,Inventory quantity,Requires shipping,"
@@ -78,6 +88,12 @@ def supplier_rows(column: int) -> list[list[str]]:
             if column == 4 and product[0] == REPEATED[0]:
                 rows.append([*REPEATED[:3], upc(number), REPEATED[3]])
     return rows
+
+
+def january_rows() -> list[list[str]]:
+    repeated = supplier_rows(4)
+    rows = [row for row in repeated if row[1] != REPEATED[1]]
+    return [[*row[:4], JANUARY.get(row[0], row[4])] for row in rows]
 
 
 def write_csv(name: str, rows: list[list[str]]) -> None:
@@ -123,6 +139,7 @@ def shopify_rows() -> list[list[str]]:
 
 def main() -> None:
     write_csv("harbor-pine_2026-09.csv", supplier_rows(3))
+    write_csv("harbor-pine_2027-01.csv", january_rows())
     write_csv("juniper-lane_shopify_products.csv", shopify_rows())
 
     book = openpyxl.Workbook()
