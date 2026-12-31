@@ -1,6 +1,7 @@
 """Build the portable Windows release: python packaging/release.py [--allow-uncommitted]
 
-Creates dist/<name>.zip and its SHA-256 checksum. The same commit and locked dependencies give the
+Creates dist/<name>-windows-x64.zip with its SHA-256 checksum, and dist/<name>-evaluation.zip, which
+holds both and the documents for external testers. The same commit and locked dependencies give the
 same files: timestamps come from the commit, and nothing is taken from other programs on this PC.
 """
 
@@ -103,18 +104,32 @@ def add_documents(zip_name: str) -> None:
         (licenses / f"{package}.txt").write_text(text, encoding="utf-8")
 
 
-def write_zip(path: Path, timestamp: int) -> str:
+def write_zip(path: Path, folder: Path, timestamp: int) -> str:
     when = datetime.fromtimestamp(timestamp, UTC).timetuple()[:6]
     path.unlink(missing_ok=True)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-        for file in sorted(p for p in APP.rglob("*") if p.is_file()):
-            name = f"{path.stem}/{file.relative_to(APP).as_posix()}"
+        for file in sorted(p for p in folder.rglob("*") if p.is_file()):
+            name = f"{path.stem}/{file.relative_to(folder).as_posix()}"
             archive.writestr(
                 zipfile.ZipInfo(name, when), file.read_bytes(), zipfile.ZIP_DEFLATED, 9
             )
     checksum = hashlib.sha256(path.read_bytes()).hexdigest()
     path.with_name(path.name + ".sha256").write_text(f"{checksum}  {path.name}\n", newline="\n")
     return checksum
+
+
+def collect_evaluation(app_zip: Path) -> Path:
+    """What an external tester gets: the application, its checksum and the documents."""
+    folder = BUILD / "evaluation"
+    shutil.rmtree(folder, ignore_errors=True)
+    shutil.copytree(ROOT / "docs" / "evaluation", folder)
+    for page in folder.glob("*.html"):
+        text = page.read_text(encoding="utf-8")
+        text = text.replace("@VERSION@", VERSION).replace("@ZIP@", app_zip.name)
+        page.write_text(text, encoding="utf-8", newline="\n")
+    for file in (app_zip, app_zip.with_name(app_zip.name + ".sha256")):
+        shutil.copy(file, folder)
+    return folder
 
 
 def main() -> None:
@@ -124,13 +139,15 @@ def main() -> None:
     if git("status", "--porcelain") and not args.allow_uncommitted:
         raise SystemExit("There are uncommitted changes. Commit them, so the release has a source.")
     timestamp = int(git("show", "-s", "--format=%ct", "HEAD"))
-    name = f"SupplierCatalogIntelligence-{VERSION}-windows-x64.zip"
+    app_zip = DIST / f"SupplierCatalogIntelligence-{VERSION}-windows-x64.zip"
+    evaluation = DIST / f"SupplierCatalogIntelligence-{VERSION}-evaluation.zip"
     build_app(timestamp)
-    add_documents(name)
-    checksum = write_zip(DIST / name, timestamp)
-    size = (DIST / name).stat().st_size / 1e6
-    print(f"{DIST / name}\n{size:.1f} MB, from commit {git('rev-parse', '--short', 'HEAD')}")
-    print(f"SHA-256 {checksum}")
+    add_documents(app_zip.name)
+    checksums = [(app_zip, write_zip(app_zip, APP, timestamp))]
+    checksums.append((evaluation, write_zip(evaluation, collect_evaluation(app_zip), timestamp)))
+    print(f"From commit {git('rev-parse', '--short', 'HEAD')}")
+    for path, checksum in checksums:
+        print(f"{path}\n{path.stat().st_size / 1e6:.1f} MB, SHA-256 {checksum}")
 
 
 if __name__ == "__main__":
