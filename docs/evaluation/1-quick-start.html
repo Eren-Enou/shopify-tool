@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quick start: Supplier Catalog Intelligence</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<h1>Quick start</h1>
+<p><strong>Supplier Catalog Intelligence</strong> is a Windows application for shops that buy from suppliers. It
+compares a supplier's new price list with the previous one and shows which costs changed, which of your
+products no longer reach your target margin, and what price would reach it again. It works offline.</p>
+<p>Thank you for trying it. This is a test version (@VERSION@), not a finished product. Plan about 30 minutes:
+five for the questions before, ten for the demonstration, the rest for your own files.</p>
+
+<h2>1. Answer the first questions</h2>
+<p>Open <a href="3-questionnaire.html">3-questionnaire.html</a> and answer part A <em>before</em> you start the
+application. How you work today matters more to us than what you think of the software. Leave the page open.</p>
+
+<h2>2. Start the application</h2>
+<ol>
+<li>Right-click <code>@ZIP@</code>, choose <em>Extract All</em>, and pick a folder such as Documents.</li>
+<li>Open <code>CatalogIntel.exe</code> in the extracted folder. Nothing is installed.</li>
+</ol>
+<p>Windows may show <em>"Windows protected your PC"</em>, because this version is not digitally signed. That means
+that Windows does not know the file, not that it found something. Check first that you have the file we made: open
+PowerShell in the folder with the ZIP and compare the result with the text in <code>@ZIP@.sha256</code>.</p>
+<pre>Get-FileHash @ZIP@</pre>
+<p>If they match and you trust the person who sent it, choose <em>More info</em>, then <em>Run anyway</em>. If you are
+unsure, or it is a company computer, do not run it. Telling us that you stopped here is useful too.</p>
+
+<h2>3. Take the demonstration</h2>
+<p>Choose <em>Try it with made-up products</em> and follow the six steps in the blue bar. They end with a report in
+Excel format.</p>
+
+<h2>4. Try it with your own files</h2>
+<ol>
+<li>Find an old and a new price list from <em>one</em> supplier, as Excel (<code>.xlsx</code>) or CSV files. Complete
+lists work best. Your files are only read, never changed; use copies if you prefer.</li>
+<li>Close the demonstration, add the supplier, and import the older list first.</li>
+<li>Choose <em>Your retail prices</em> and pick a file with your SKUs and prices, such as a Shopify product export.</li>
+</ol>
+<p>The user guide opens with F1. Then work through <a href="4-acceptance-checklist.html">the checklist</a> and answer
+part B of the questionnaire.</p>
+
+<h2>5. Send your answers</h2>
+<p>Both pages have a button that saves your answers as a text file. Send the files to the person who gave you this
+package. Please do not send price lists: they may be confidential, and we do not need them.</p>
+
+<h2>Before you rely on a result</h2>
+<p>Please read the <a href="2-known-limitations.html">known limitations</a>. Check important prices with a calculator.
+To remove everything, delete the extracted folder and <code>%LOCALAPPDATA%\CatalogIntel</code>.</p>
+</body>
+</html>

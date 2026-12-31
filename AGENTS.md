@@ -26,6 +26,10 @@ Read `PROJECT_PLAN.md` for scope and status. Setup and commands are in `README.m
 
 `packaging/release.py` builds the release. The version is in `src/catalog_intel/__init__.py`.
 
+`docs/evaluation` goes to external testers with the build; `docs/launch` is for the owner. Screenshots
+come from the running application and show only the files in `examples/demo`. State only what was
+tested, and keep testers' answers out of the repository.
+
 Each export has its own `export_*.py`. Keep Shopify details out of the other modules.
 
 ## Rules
@@ -36,7 +40,9 @@ Each export has its own `export_*.py`. Keep Shopify details out of the other mod
 - Snapshots are immutable, enforced by database triggers. Never write to source files.
 - A mistaken snapshot is archived, never deleted. Anything that replaces the history keeps a copy of
   it first and asks for confirmation.
-- "Missing" is not "discontinued".
+- "Missing" is not "discontinued". When a large part of a catalog is absent, the file may be incomplete:
+  say so, and do not present its gaps as findings (`Comparison.latest_incomplete`).
+- A price that could belong to another supplier's product gives no margin.
 - Exported supplier text must stay text: it must never become an Excel formula.
 - Raise `CatalogError` with a message a shop owner understands for anything the user can fix.
 - Unknown is not zero. When a cost or retail price is missing or ambiguous, return `None` with a

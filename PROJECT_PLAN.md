@@ -7,6 +7,23 @@ $200–500 in monthly sales. Users are independent retailers, catalog managers a
 and clear cost-change insight are worth paying for, compared with a spreadsheet or a one-off
 converter.
 
+## Where we stand (2026-12-30)
+
+**Technical readiness: verified with synthetic files on one Windows 11 computer.**
+
+| Verified | How |
+| --- | --- |
+| Import, saved mappings, comparison, margins, Excel report | Automated tests and seven synthetic merchant scenarios in `tests/test_scenarios.py`, up to 10,000 products; 20,000 in a separate timing run |
+| Incomplete lists and shared SKUs do not give confident wrong results | Scenarios; the limits of these checks are listed below |
+| Histories of all earlier versions open | Databases in `tests/data` |
+| The packaged application runs with Python removed from the search path | Self-test of the build |
+
+**Commercial demand: unverified.** Nobody outside the project has used the application, and no one has
+been asked to pay. Not known: whether retailers have this problem often enough, whether their lists come
+as Excel or CSV files, and whether $39–49 is acceptable. The synthetic scenarios are not external
+validation. The next step is the evaluation in [docs/launch/beta-plan.md](docs/launch/beta-plan.md), not
+more features.
+
 ## Milestones
 
 | Days | Milestone | Status |
@@ -19,8 +36,9 @@ converter.
 | 11 | Comparison report | Done as an Excel workbook |
 | 12 | Reliability, archiving, backup and restore | Done with synthetic files; real supplier files are still missing |
 | 13 | Shopify product CSV as a price source | Done from the documentation; not tried with a real export |
-| 13 | Windows packaging | Release candidate 1.0.0rc1, portable ZIP; clean-machine test is still missing |
-| 14 | Demonstration, user guide, evaluation checklist | Done |
+| 13 | Windows packaging | Release candidate 1.0.0rc2, portable ZIP; clean-machine test is still missing |
+| 14 | Demonstration, user guide | Done |
+| 14 | Acceptance audit, evaluation package for external testers | Done; no tester has received it yet |
 | After release | Shopify new-product export | Needs an authorized development store to prove it correct |
 
 ## Acceptance criteria for the release
@@ -57,11 +75,14 @@ one needs the owner's approval.
 - No installer and no automatic updates: users extract a ZIP and choose the new folder.
 - Shopify's documentation shows its current and older column names, but does not say which of them
   an export uses. Both are recognized.
-- A Shopify export covers all vendors. A SKU that two suppliers share cannot be told apart, so the
-  guide says to filter by vendor before exporting.
+- A SKU that two suppliers share is told apart by the Shopify vendor, or left without a margin. This
+  cannot work for a supplier that is not in the history.
+- A list counts as possibly incomplete when it lacks at least a quarter of the products, and at least
+  five. Smaller gaps are listed as "Not in latest file" without a warning.
+- A change of unit is only noticed when most costs at least doubled or halved.
 - Backups are only made when the user asks, apart from the copies before an upgrade or a restore.
-- Exporting 20,000 products takes about 12 seconds in the background. Showing them freezes the window
-  for up to a second.
+- Exporting 20,000 products takes about 14 seconds in the background. Showing them freezes the window
+  for one to two seconds.
 - The history is not encrypted.
 
 ## Technology decision (2026-12-25)

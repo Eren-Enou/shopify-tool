@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Known limitations: Supplier Catalog Intelligence</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<h1>Known limitations</h1>
+<p>Version @VERSION@.</p>
+<h2>What has not been tested</h2>
+<ul>
+<li>It was tested with made-up price lists only, not yet with files from real suppliers.</li>
+<li>The Shopify columns come from Shopify's documentation. No file exported from a real store was tried.</li>
+<li>It was tested on one Windows 11 computer. A computer without developer tools, and Windows 10, are still
+untested.</li>
+<li>Reports were opened in LibreOffice, not yet in Microsoft Excel.</li>
+</ul>
+<h2>What can mislead you</h2>
+<ul>
+<li><strong>Incomplete price lists.</strong> The app cannot tell a dropped product from one the supplier left out. It
+warns when at least a quarter of the earlier products, and at least five, are absent. Smaller gaps are only listed
+under <em>Not in latest file</em>.</li>
+<li><strong>The same SKU at two suppliers.</strong> Your price could belong to the other product. The app asks for the
+vendor in Shopify files, and shows no margin when it sees that a price file covers both suppliers. It cannot
+notice this for a supplier you have not added.</li>
+<li><strong>Units.</strong> If a supplier changes from unit prices to case prices, the app warns only when most costs at
+least doubled or halved.</li>
+<li><strong>Order.</strong> The file you import last counts as the newest. Change the order in <em>Catalog history</em> if
+that is wrong.</li>
+<li><strong>Old margins</strong> use your current price with the earlier cost. They are not a record of what you earned.</li>
+<li><strong>Gross margin is not net profit.</strong> Shipping, fees, taxes, overhead and discounts are not included.</li>
+</ul>
+<h2>What it does not do</h2>
+<ul>
+<li>It does not change your prices, your store or your stock, and does not order anything.</li>
+<li>It does not read PDF files or older <code>.xls</code> files.</li>
+<li>It does not convert currencies, or match products between suppliers.</li>
+<li>SKUs must match exactly. Similar ones are pointed out, not joined.</li>
+<li>History is on one computer. It is not encrypted, shared or backed up automatically.</li>
+<li>There is no installer and there are no automatic updates.</li>
+</ul>
+<h2>Size and speed</h2>
+<p>With 20,000 products on the test computer, results took about four seconds to open, during which the window can stop
+responding for one to two seconds. A report of all 20,000 took about 14 seconds.</p>
+</body>
+</html>

@@ -5,10 +5,11 @@ two versions: new and missing products, cost changes, changed product informatio
 need attention. With your own retail prices it also shows which products fall below a target gross
 margin. It works offline, needs no account, and never modifies imported files.
 
-**Status:** 1.0.0 release candidate 1, for evaluation. The Windows build is portable and not signed.
+**Status:** 1.0.0 release candidate 2, for evaluation. The Windows build is portable and not signed.
 Open points are in [PROJECT_PLAN.md](PROJECT_PLAN.md). For using the application, including a
-five-minute tour and an evaluation checklist, see the
-[user guide](docs/user-guide/user-guide.html) (open it from a local copy; GitHub shows its source).
+five-minute tour, see the [user guide](docs/user-guide/user-guide.html) (open it from a local copy;
+GitHub shows its source). `docs/evaluation` holds what external testers get, and `docs/launch` the
+demonstration script, draft product page and evaluation plan.
 
 ## Install
 
@@ -28,11 +29,12 @@ With [uv](https://docs.astral.sh/uv/), `uv sync --extra dev` does the same with 
 ```
 
 The [user guide](docs/user-guide/user-guide.html) explains the workflow. *Help > Open the
-demonstration* shows a finished comparison of the synthetic files in `examples/demo`, in a separate
-history file.
+demonstration* leads through a finished comparison of the synthetic files in `examples/demo`, in a
+separate history file.
 
 - History is kept in `%LOCALAPPDATA%\CatalogIntel\catalogs.db`; `--db PATH` selects another file.
 - A catalog imported by mistake is archived: it stays in the history but is left out of comparisons.
+- The catalog imported last counts as the newest. *Catalog history* can move one up or down.
 - Restoring a backup checks it first and keeps a copy of the history it replaces, named
   `catalogs-before-restore-*.db`. Before a new version changes the database format, a copy is kept as
   `catalogs-before-upgrade-from-v*.db`.
@@ -45,7 +47,8 @@ powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 ```
 
 This creates a versioned ZIP and its SHA-256 checksum in `dist`. It contains the application, user
-guide, demonstration files and third-party licenses, and runs without Python. The build needs a
+guide, demonstration files and third-party licenses, and runs without Python. A second ZIP, ending in
+`-evaluation`, holds the first one and the documents for external testers. The build needs a
 clean commit; `--allow-uncommitted` lifts that for a trial. Building the same commit twice with the
 locked dependencies gives an identical ZIP.
 
@@ -109,8 +112,10 @@ read for each analysis and its prices are not stored.
 - A Shopify product CSV export works as the price file. Map `sku` and `retail_price` to `SKU` and
   `Price`, or `Variant SKU` and `Variant Price` in older files. The desktop application offers this
   by itself. Rows that only add a picture are skipped and counted.
-- SKUs must match exactly. The price file should cover only the chosen supplier's products: another
-  supplier's product with an identical SKU cannot be told apart.
+- SKUs must match exactly. Two suppliers can use the same SKU, so the price file should cover only the
+  chosen supplier's products. For a Shopify file, choose the vendor (`vendor` in the retail mapping).
+  Otherwise no margin is shown for a SKU that another stored supplier also has in its latest catalog,
+  if the price file covers both. A supplier that is not stored cannot be noticed.
 - A missing or zero retail price, or a missing cost, gives `unknown`. A duplicated SKU or a zero cost
   gives `needs_review`. No margin is calculated for either.
 - Displayed percentages are rounded to two decimals, but the comparison with the target is exact.
@@ -119,7 +124,10 @@ read for each analysis and its prices are not stored.
 
 - Every non-blank row is stored with its original values, even if its SKU or cost is unusable.
 - Duplicate SKUs are reported and not compared; no row is picked over the others.
-- "Missing" means absent from the latest file, not discontinued.
+- "Missing" means absent from the latest file, not discontinued. If at least a quarter of the products,
+  and at least five, are absent from one of the files, the results say that it may be incomplete.
+- A cost of zero needs review and is not counted as a decrease.
+- An import where most costs doubled or halved is pointed out: the price may now be per case.
 - An import that looks like another supplier's file is pointed out before it is saved.
 - A SKU that seems to have lost its leading zeros is pointed out but not merged.
 - A file is refused as a whole if its quoting is broken, its columns do not fit the mapping, or

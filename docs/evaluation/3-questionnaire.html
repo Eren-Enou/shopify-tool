@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Questionnaire: Supplier Catalog Intelligence</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-file="questionnaire-answers.txt">
+<h1>Questionnaire</h1>
+<p>There are no right answers. "This is not a problem for me" is one of the most useful ones. Skip what you do not want
+to answer.</p>
+
+<h2>Part A: before you start the application</h2>
+<fieldset><legend>A1. What do you do?</legend>
+<label><input type="radio" name="a1">I own or run a shop</label>
+<label><input type="radio" name="a1">I manage products or purchasing for a shop</label>
+<label><input type="radio" name="a1">I do this for clients</label>
+<label><input type="text" aria-label="Something else" placeholder="Something else"></label></fieldset>
+<fieldset><legend>A2. Roughly how many suppliers send you price lists, and how many products do you sell?</legend>
+<input type="text" aria-label="Answer"></fieldset>
+<fieldset><legend>A3. How do price lists reach you?</legend>
+<label><input type="checkbox">Excel</label><label><input type="checkbox">CSV</label>
+<label><input type="checkbox">PDF</label><label><input type="checkbox">A website or portal</label>
+<label><input type="checkbox">On paper, or by phone</label>
+<label><input type="checkbox">I do not get price lists</label></fieldset>
+<fieldset><legend>A4. How often does a supplier send you new prices?</legend>
+<label><input type="radio" name="a4">Every week or more often</label>
+<label><input type="radio" name="a4">About once a month</label>
+<label><input type="radio" name="a4">A few times a year</label>
+<label><input type="radio" name="a4">Once a year or less</label></fieldset>
+<fieldset><legend>A5. Think of the last new price list you got. What did you do with it, step by step?</legend>
+<textarea aria-label="Answer"></textarea></fieldset>
+<fieldset><legend>A6. About how long did that take?</legend>
+<input type="text" aria-label="Answer"></fieldset>
+<fieldset><legend>A7. When did you last notice a cost increase too late, or sell something at too low a margin?</legend>
+<label><input type="radio" name="a7">In the last three months</label>
+<label><input type="radio" name="a7">In the last year</label>
+<label><input type="radio" name="a7">Longer ago</label>
+<label><input type="radio" name="a7">Never, as far as I know</label>
+<textarea aria-label="What happened, and what did it cost you?"
+ placeholder="What happened, and what did it cost you?"></textarea></fieldset>
+<fieldset><legend>A8. What do you use for this today, or what have you tried? Do you pay for it?</legend>
+<textarea aria-label="Answer"></textarea></fieldset>
+<fieldset><legend>A9. How much of a problem is this, compared with everything else in your work?</legend>
+<label><input type="radio" name="a9">None</label>
+<label><input type="radio" name="a9">Small: annoying, but I live with it</label>
+<label><input type="radio" name="a9">Medium: I would like to solve it</label>
+<label><input type="radio" name="a9">Large: I am looking for a solution</label></fieldset>
+
+<h2>Part B: after you tried it</h2>
+<fieldset><legend>B1. How far did you get?</legend>
+<label><input type="radio" name="b1">I did not start the application</label>
+<label><input type="radio" name="b1">I took the demonstration only</label>
+<label><input type="radio" name="b1">I imported my own price lists</label>
+<label><input type="radio" name="b1">I also added my own prices and saw margins</label>
+<textarea aria-label="If you stopped, what stopped you?" placeholder="If you stopped, what stopped you?"></textarea>
+</fieldset>
+<fieldset><legend>B2. In your own words, what does this application do?</legend>
+<textarea aria-label="Answer"></textarea></fieldset>
+<fieldset><legend>B3. With your own files, did it show you something you did not know? What?</legend>
+<textarea aria-label="Answer"></textarea></fieldset>
+<fieldset><legend>B4. Where did you hesitate, or not trust a number?</legend>
+<textarea aria-label="Answer"></textarea></fieldset>
+<fieldset><legend>B5. What is missing that would keep you from using it for your next price list?</legend>
+<textarea aria-label="Answer"></textarea></fieldset>
+<fieldset><legend>B6. If it cost between $39 and $49, would you buy it?</legend>
+<label><input type="radio" name="b6">Yes, as it is now</label>
+<label><input type="radio" name="b6">Yes, if something changes first (please say what)</label>
+<label><input type="radio" name="b6">No</label>
+<label><input type="radio" name="b6">I do not know</label>
+<textarea aria-label="Why?" placeholder="Why?"></textarea></fieldset>
+<fieldset><legend>B7. What would you expect that price to cover?</legend>
+<label><input type="radio" name="b7">This version, for good</label>
+<label><input type="radio" name="b7">This version and updates for a year</label>
+<label><input type="radio" name="b7">One year of use</label>
+<label><input type="text" aria-label="Something else" placeholder="Something else"></label></fieldset>
+<fieldset><legend>B8. Who else has this problem? (A kind of shop is enough, no names needed.)</legend>
+<input type="text" aria-label="Answer"></fieldset>
+<fieldset><legend>B9. May we contact you again?</legend>
+<label><input type="checkbox">Yes, with questions about my answers</label>
+<label><input type="checkbox">Yes, when it is for sale</label></fieldset>
+<div class="send">
+<p class="hint">Your answers stay on this page until you save them. Nothing is sent automatically. Please leave out
+customer names and anything confidential about your suppliers.</p>
+<button type="button" id="save">Save my answers as a text file</button>
+<p id="done" role="status"></p>
+</div>
+<script src="answers.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+body { font: 16px/1.55 "Segoe UI", system-ui, sans-serif; color: #1f2328; max-width: 48rem;
+       margin: 0 auto; padding: 2rem 1.25rem 5rem; }
+h1 { font-size: 1.8rem; line-height: 1.2; }
+h2 { margin-top: 2.2rem; padding-top: 1rem; border-top: 1px solid #d0d7de; font-size: 1.3rem; }
+a { color: #1f5f8b; }
+img { max-width: 100%; border: 1px solid #c9d1d9; }
+code { font-family: Consolas, monospace; font-size: .93em; overflow-wrap: anywhere; }
+pre { background: #f6f8fa; padding: .7rem .9rem; overflow-x: auto; }
+fieldset { border: 0; margin: 1.5rem 0; padding: 0; }
+legend { font-weight: 600; padding: 0; margin-bottom: .35rem; }
+fieldset label { display: block; padding: .15rem 0; }
+input[type=text], textarea { font: inherit; width: 100%; box-sizing: border-box; padding: .4rem .55rem;
+                            border: 1px solid #8c959f; border-radius: 4px; }
+textarea { min-height: 4.5rem; }
+input[type=radio], input[type=checkbox] { margin-right: .5rem; }
+input:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid #1f5f8b;
+                                                                  outline-offset: 2px; }
+.hint { color: #57606a; }
+.send { border-top: 1px solid #d0d7de; margin-top: 2.5rem; padding-top: 1rem; }
+button { font: inherit; padding: .5rem 1rem; margin: 0 .5rem .5rem 0; border-radius: 4px;
+         border: 1px solid #1f5f8b; background: #1f5f8b; color: #fff; cursor: pointer; }
+@media print { .send { display: none; } fieldset { break-inside: avoid; } }
