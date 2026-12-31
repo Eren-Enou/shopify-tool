@@ -23,7 +23,7 @@ from .model import (
     Supplier,
 )
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 # Prices are stored as text so that decimals stay exact.
 SCHEMA_V1 = """
@@ -102,13 +102,22 @@ CREATE TABLE snapshot_archive (
     archived_at TEXT NOT NULL
 );
 """,
+    # Only for snapshots that were not imported in the order the supplier sent them.
+    """
+CREATE TABLE snapshot_order (
+    snapshot_id INTEGER PRIMARY KEY REFERENCES snapshot(id),
+    place INTEGER NOT NULL
+);
+""",
 )
 
 SNAPSHOT_QUERY = """
 SELECT s.id, s.imported_at, s.source_name, s.source_sha256, s.currency, s.mapping_json,
-       s.record_count, p.id AS supplier_id, p.code, p.name, a.archived_at
+       s.record_count, p.id AS supplier_id, p.code, p.name, a.archived_at,
+       coalesce(o.place, s.id) AS place
 FROM snapshot s JOIN supplier p ON p.id = s.supplier_id
 LEFT JOIN snapshot_archive a ON a.snapshot_id = s.id
+LEFT JOIN snapshot_order o ON o.snapshot_id = s.id
 """
 
 
@@ -355,7 +364,7 @@ class Store:
                 (supplier.id, source_sha256, mapping.to_json()),
             ).fetchone()
             if repeat and not allow_repeat:
-                message = f"This exact file was already imported as snapshot {repeat['id']}."
+                message = f"This exact file was already imported as catalog {repeat['id']}."
                 if repeat["archived_at"]:
                     message += " That catalog is archived. Bring it back in the catalog history."
                 raise CatalogError(message)
@@ -400,12 +409,14 @@ class Store:
         return self.snapshot(snapshot_id)
 
     def snapshots(self, supplier: Supplier, *, archived: bool = False) -> list[Snapshot]:
-        """A supplier's snapshots, oldest import first, without their records.
+        """A supplier's snapshots, oldest first, without their records.
+
+        That is the order of import, unless the merchant changed it with `move_snapshot`.
 
         Archived ones are left out unless `archived` is true.
         """
         rows = self._db.execute(
-            SNAPSHOT_QUERY + "WHERE s.supplier_id = ? ORDER BY s.id", (supplier.id,)
+            SNAPSHOT_QUERY + "WHERE s.supplier_id = ? ORDER BY place", (supplier.id,)
         )
         return [_snapshot(row) for row in rows if archived or not row["archived_at"]]
 
@@ -429,6 +440,24 @@ class Store:
         with self._db:
             self._db.execute("DELETE FROM snapshot_archive WHERE snapshot_id = ?", (snapshot_id,))
             self._remember_latest_mapping(supplier)
+
+    def move_snapshot(self, snapshot_id: int, *, newer: bool) -> None:
+        """Swap a snapshot's place with the next newer or older one of its supplier."""
+        supplier = self.snapshot(snapshot_id).supplier
+        rows = self._db.execute(
+            SNAPSHOT_QUERY + "WHERE s.supplier_id = ? ORDER BY place", (supplier.id,)
+        ).fetchall()
+        index = next(i for i, row in enumerate(rows) if row["id"] == snapshot_id)
+        other = index + (1 if newer else -1)
+        if not 0 <= other < len(rows):
+            return
+        # Places are the ids of the supplier's own snapshots, so a new import is always the newest.
+        swapped = ((rows[index], rows[other]), (rows[other], rows[index]))
+        with self._db:
+            self._db.executemany(
+                "INSERT OR REPLACE INTO snapshot_order VALUES (?, ?)",
+                [(row["id"], place["place"]) for row, place in swapped],
+            )
 
     def _mapping_json(self, snapshot_id: int) -> str:
         return self._db.execute(
@@ -456,6 +485,15 @@ class Store:
             "SELECT sku FROM record WHERE snapshot_id = ? AND sku IS NOT NULL", (snapshot_id,)
         )
         return {row[0] for row in rows}
+
+    def costs(self, snapshot_id: int) -> dict[str, Decimal | None]:
+        """Cost by SKU. For a SKU on several rows it is None, as no row is chosen over another."""
+        rows = self._db.execute(
+            "SELECT sku, CASE count(*) WHEN 1 THEN max(cost) END FROM record "
+            "WHERE snapshot_id = ? AND sku IS NOT NULL GROUP BY sku",
+            (snapshot_id,),
+        )
+        return {sku: _to_decimal(cost) for sku, cost in rows}
 
     def snapshot(self, snapshot_id: int) -> Snapshot:
         """One snapshot with all of its records."""

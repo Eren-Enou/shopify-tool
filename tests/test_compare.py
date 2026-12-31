@@ -40,9 +40,27 @@ def test_every_change_type():
     assert up.cost_change_percent == Decimal("10.00")
 
 
-def test_percent_from_zero_is_undefined():
-    change = compare(snap(1, ("a", "0")), snap(2, ("a", "5"))).changes[0]
-    assert change.change is Change.COST_INCREASE and change.cost_change_percent is None
+@pytest.mark.parametrize(("old", "new"), [("0", "5"), ("5", "0"), ("0", "0")])
+def test_a_cost_of_zero_is_not_a_price_change(old, new):
+    change = compare(snap(1, ("a", old)), snap(2, ("a", new))).changes[0]
+    assert change.change is Change.NEEDS_REVIEW and "cost of zero" in change.notes[0]
+    assert change.cost_difference is None and change.cost_change_percent is None
+
+
+def test_files_with_gaps_are_recognized():
+    def items(*numbers):
+        return [(f"P{i}", "2") for i in numbers]
+
+    full = snap(1, *items(*range(40)))
+    for left, incomplete in ((40, False), (31, False), (30, True), (5, True)):
+        result = compare(full, snap(2, *items(*range(left))))
+        assert (result.latest_incomplete, result.earlier_incomplete) == (incomplete, False)
+        missing = result.of(Change.MISSING)
+        assert len(missing) == 40 - left and all(c.in_doubt == incomplete for c in missing)
+        back = compare(snap(2, *items(*range(left))), snap(3, *items(*range(40))))
+        assert (back.latest_incomplete, back.earlier_incomplete) == (False, incomplete)
+    # A handful of products says nothing about a file.
+    assert not compare(snap(1, *items(1, 2, 3, 4)), snap(2, *items(1))).latest_incomplete
 
 
 def test_duplicates_are_never_compared():

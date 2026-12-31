@@ -62,7 +62,7 @@ def test_retail_mapping_has_its_own_fields(tmp_path):
     path = tmp_path / "m.json"
     path.write_text(MAPPING.to_json())
     assert load_mapping(path, RetailMapping) == MAPPING
-    with pytest.raises(CatalogError, match="Unknown field.*retail_price"):
+    with pytest.raises(CatalogError, match="Unknown mapping option.*vendor"):
         load_mapping(path)
     with pytest.raises(CatalogError, match="must include: retail_price"):
         RetailMapping(fields={"sku": "SKU"}, currency="USD")

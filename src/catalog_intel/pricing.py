@@ -11,6 +11,7 @@ and other expenses are not included.
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, localcontext
 from enum import StrEnum
@@ -67,12 +68,22 @@ class Profitability:
 
 
 @dataclass(frozen=True)
+class OtherCatalog:
+    """The latest catalog of another supplier, to notice SKUs that both of them use."""
+
+    supplier_name: str
+    skus: frozenset[str]
+    same_price_file: bool  # its retail prices come from the same file
+
+
+@dataclass(frozen=True)
 class ProfitabilityReport:
     comparison: Comparison
     retail: RetailPriceList
     target_margin: Decimal
     products: tuple[Profitability, ...]
     unmatched_retail_skus: tuple[str, ...]  # priced by the merchant, but in neither catalog
+    shared_skus: tuple[str, ...] = ()  # priced, but the price may be for another supplier's product
 
     def groups(self) -> dict[str, list[Profitability]]:
         """Products by what needs attention. One product can be in several groups."""
@@ -103,6 +114,8 @@ class ProfitabilityReport:
                 "groups": {k: [p.product.sku for p in v] for k, v in self.groups().items()},
                 "products": [_product_dict(p) for p in self.products],
                 "unmatched_retail_skus": list(self.unmatched_retail_skus),
+                "shared_skus": list(self.shared_skus),
+                "retail_vendor": self.retail.vendor,
                 "retail_issues": [
                     {
                         "code": i.code.value,
@@ -146,7 +159,10 @@ def minimum_retail_price(cost: Decimal, target_margin: Decimal, currency: str) -
 
 
 def analyze(
-    comparison: Comparison, retail: RetailPriceList, target_margin: Decimal
+    comparison: Comparison,
+    retail: RetailPriceList,
+    target_margin: Decimal,
+    others: Sequence[OtherCatalog] = (),
 ) -> ProfitabilityReport:
     _check_target(target_margin)
     if retail.supplier.id != comparison.new.supplier.id:
@@ -160,7 +176,9 @@ def analyze(
     for price in retail.prices:
         if price.sku is not None:
             prices[price.sku].append(price)
-    unmatched = sorted(prices.keys() - {c.sku for c in comparison.changes})
+    own = {c.sku for c in comparison.changes}
+    unmatched = sorted(prices.keys() - own)
+    shared = _shared_skus(own, prices.keys(), retail, others)
     similar = defaultdict(list)
     for sku in unmatched:
         similar[loose_key(sku)].append(sku)
@@ -173,10 +191,28 @@ def analyze(
                 similar[loose_key(change.sku)],
                 target_margin,
                 retail.currency,
+                shared.get(change.sku),
             )
             for change in comparison.changes
         )
-    return ProfitabilityReport(comparison, retail, target_margin, products, tuple(unmatched))
+    return ProfitabilityReport(
+        comparison, retail, target_margin, products, tuple(unmatched), tuple(sorted(shared))
+    )
+
+
+def _shared_skus(own, priced, retail: RetailPriceList, others) -> dict[str, str]:
+    """Priced SKUs that another supplier uses too, when the price file covers both suppliers.
+
+    The file covers another supplier if that supplier uses it as well, or if it has SKUs that only
+    that supplier has. A file limited to one vendor cannot be mistaken this way.
+    """
+    if retail.vendor:
+        return {}
+    found = {}
+    for other in others:
+        if other.same_price_file or (other.skus - own) & priced:
+            found |= dict.fromkeys(own & other.skus & priced, other.supplier_name)
+    return found
 
 
 def _evaluate(
@@ -185,10 +221,17 @@ def _evaluate(
     similar: list[str],
     target: Decimal,
     currency: str,
+    shared_with: str | None,
 ) -> Profitability:
     review: list[str] = []
     unknown: list[str] = []
     retail = _retail_price(price_rows, similar, review, unknown)
+    if shared_with and retail is not None:
+        review.append(
+            f"{shared_with} has a product with this SKU too, and your price file covers both "
+            "suppliers, so the price may not be for this product"
+        )
+        retail = None
     current = _cost(change.new_rows, "latest", review, unknown) if change.new_rows else None
     # A bad previous cost only hides the trend. The current margin is still sound.
     history: list[str] = []

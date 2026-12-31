@@ -6,7 +6,7 @@ import pytest
 
 from catalog_intel import shopify
 from catalog_intel.mapping import RetailMapping
-from catalog_intel.model import Supplier
+from catalog_intel.model import CatalogError, Supplier
 from catalog_intel.retail import read_retail_prices
 
 ACME = Supplier(1, "acme", "Acme")
@@ -53,6 +53,21 @@ def test_prices_of_variants(write_csv, header):
         "invalid_price",
     ]
     assert path.read_bytes() == before
+
+
+def test_one_vendor_of_a_shopify_file(write_csv):
+    path = write_csv(CURRENT + ROWS + ",nobody,,,,X-1,,S,5.00,,,,,\n")
+    fields = shopify.price_columns(CURRENT.strip().split(","))
+    prices = read_retail_prices(path, RetailMapping(fields, "USD", vendor="Acme"), ACME)
+    # Variants belong to the vendor named on the first row of their product.
+    assert [p.sku for p in prices.prices] == ["00123", "00124", None]
+    assert prices.vendors == ("Acme", "Other") and prices.vendor == "Acme"
+    assert (prices.other_vendor_rows, prices.picture_rows) == (4, 1)
+    # A row without any vendor is reported, not dropped in silence.
+    assert [i.code.value for i in prices.issues] == ["missing_sku", "no_vendor"]
+    with pytest.raises(CatalogError, match="no products of the vendor 'Gone'"):
+        read_retail_prices(path, RetailMapping(fields, "USD", vendor="Gone"), ACME)
+    assert read_retail_prices(path, RetailMapping(fields, "USD"), ACME).other_vendor_rows == 0
 
 
 def test_only_shopify_files_are_recognized():

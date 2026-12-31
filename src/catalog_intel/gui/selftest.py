@@ -82,6 +82,7 @@ def _steps(folder: Path, lines: list[str]) -> None:
     app.choose_retail()
     settle()
     app.dialog.preset_button.invoke()
+    app.dialog.vendor.set(demo.VENDOR)
     app.dialog.currency.set("USD")
     app.dialog.submit()
     settle()

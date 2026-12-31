@@ -59,7 +59,7 @@ def test_unusable_retail_file_still_shows_the_comparison(store):
     supplier = [add(store, p) for p in CATALOGS][0]
     store.save_retail_settings(supplier, retail_settings("C:/gone/prices.csv"))
     results = load_results(store, supplier)
-    assert results.report is None and "Could not read" in results.retail_problem
+    assert results.report is None and "was not found" in results.retail_problem
     assert results.comparison.counts()["cost_increase"] == 2
     assert len(results.catalog_issues) == 4
 

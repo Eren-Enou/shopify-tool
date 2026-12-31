@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
-from .compare import Comparison, compare, first_catalog
+from .compare import GAP_PRODUCTS, Comparison, compare, first_catalog, is_gap
 from .ingest import SourceTable, read_table, sheets_with_data
 from .mapping import FileLayout
 from .model import CatalogError, Issue, NormalizedCatalog, Supplier
-from .pricing import ProfitabilityReport, analyze
+from .pricing import OtherCatalog, ProfitabilityReport, analyze
 from .retail import read_retail_prices
 from .store import Store
 
@@ -48,7 +49,7 @@ def supplier_code(name: str, taken: set[str]) -> str:
 def import_warnings(
     store: Store, supplier: Supplier, sha256: str, currency: str, catalog: NormalizedCatalog
 ) -> list[str]:
-    """Signs that a file belongs to another supplier. The merchant decides what they mean."""
+    """Signs that a file is not what it seems to be. The merchant decides what they mean."""
     warnings = [
         f"This exact file was already imported for {s.supplier.name}."
         for s in store.imports_of(sha256)
@@ -61,8 +62,9 @@ def import_warnings(
         return len(skus & store.skus(latest[0].id)) if latest else 0
 
     if earlier := store.snapshots(supplier)[-1:]:
-        known = shared(supplier)
-        if known * 2 < min(len(skus), len(store.skus(earlier[0].id))):
+        last = store.costs(earlier[0].id)
+        known = len(skus & last.keys())
+        if known * 2 < min(len(skus), len(last)):
             warnings.append(
                 f"Only {known:,} of the {len(skus):,} SKUs in this file are in the last catalog "
                 f"from {supplier.name}."
@@ -71,12 +73,45 @@ def import_warnings(
             best, name = max(others, default=(0, ""))
             if best > known:
                 warnings.append(f"{best:,} of them are in the last catalog from {name}.")
+        elif is_gap(len(last) - known, len(last)):
+            warnings.append(
+                f"{len(last) - known:,} of the {len(last):,} products in the last catalog are not "
+                "in this file. If it is only a part of the price list, changes to the other "
+                "products cannot be shown. A complete list gives better results."
+            )
         if earlier[0].currency != currency:
             warnings.append(
                 f"The last catalog from {supplier.name} is in {earlier[0].currency}, but this one "
                 f"is in {currency}. Costs in different currencies are not compared."
             )
+        elif jumped := _doubled_or_halved(last, catalog):
+            warnings.append(
+                f"The cost of {jumped:,} products at least doubled or halved. Check that the cost "
+                "column still holds the wholesale price of one unit, and not of a case or a list "
+                "price."
+            )
     return warnings
+
+
+def _doubled_or_halved(last: dict[str, Decimal | None], catalog: NormalizedCatalog) -> int:
+    """How many costs changed that much, if it is most of them. Otherwise 0."""
+    pairs = [(last.get(r.sku), r.cost) for r in catalog.records if r.sku]
+    pairs = [(old, new) for old, new in pairs if old and new]
+    jumped = sum(new >= old * 2 or new * 2 <= old for old, new in pairs)
+    return jumped if jumped >= GAP_PRODUCTS and jumped * 2 > len(pairs) else 0
+
+
+def other_catalogs(store: Store, supplier: Supplier, price_file: Path) -> list[OtherCatalog]:
+    """The latest catalog of every other supplier, to notice SKUs that several of them use."""
+    found = []
+    for other in store.suppliers():
+        latest = store.snapshots(other)[-1:] if other != supplier else ()
+        if latest:
+            settings = store.retail_settings(other)
+            # Another supplier limited to its own vendor still draws on the same file.
+            same = settings is not None and Path(settings.path) == price_file
+            found.append(OtherCatalog(other.name, frozenset(store.skus(latest[0].id)), same))
+    return found
 
 
 def load_comparison(
@@ -118,7 +153,8 @@ def load_results(
     try:
         # Read again every time, so that margins follow the merchant's current file.
         retail = read_retail_prices(Path(settings.path), settings.mapping, supplier)
-        report = analyze(comparison, retail, settings.target_margin)
+        others = other_catalogs(store, supplier, Path(settings.path))
+        report = analyze(comparison, retail, settings.target_margin, others)
     except CatalogError as exc:
         return Results(comparison, issues, retail_problem=str(exc))
     return Results(comparison, issues, report)

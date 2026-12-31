@@ -59,7 +59,7 @@ def test_same_file_is_not_imported_twice_by_accident(path, mapping):
     with Store(path) as store:
         acme, other = store.add_supplier("acme", "Acme"), store.add_supplier("other", "Other")
         store.add_snapshot(acme, "a.csv", "h", mapping, CATALOG)
-        with pytest.raises(CatalogError, match="already imported as snapshot 1"):
+        with pytest.raises(CatalogError, match="already imported as catalog 1"):
             store.add_snapshot(acme, "renamed.csv", "h", mapping, CATALOG)
         store.add_snapshot(acme, "a.csv", "h", mapping, CATALOG, allow_repeat=True)
         store.add_snapshot(acme, "a.csv", "h", replace(mapping, currency="CAD"), CATALOG)

@@ -27,6 +27,7 @@ from .describe import (
     MARGIN_LABELS,
     attention,
     attention_text,
+    cautions,
     information_changes,
     notes,
     price_rise,
@@ -60,7 +61,7 @@ class _Column:
 
 
 def _cost_change(p: ProductChange, _: object) -> Decimal | None:
-    if p.cost_difference is None or not p.old_cost:
+    if p.cost_difference is None:
         return None
     return p.cost_difference / p.old_cost
 
@@ -233,6 +234,11 @@ def _summary(sheet: Worksheet, results: Results, shown: int, showing: str) -> No
     elif results.retail_problem:
         line("Margins", f"Not included. {results.retail_problem}")
 
+    if found := cautions(comparison, report):
+        section("Before you rely on this report")
+        for caution in found:
+            line("Please note", caution)
+
     # Counts always cover the whole comparison, whatever part of it was exported.
     section("All products that need attention")
     margins = {m.product.sku: m for m in report.products} if report else {}
@@ -284,6 +290,9 @@ def _describe_retail(results: Results) -> str:
     parts = [retail.source_name, f"{len(retail.prices):,} prices"]
     if unmatched := len(results.report.unmatched_retail_skus):
         parts.append(f"{unmatched:,} for products that are in neither catalog")
+    if retail.vendor:
+        parts.append(f"only the vendor {retail.vendor}")
+        parts.append(f"{retail.other_vendor_rows:,} rows of other vendors not used")
     if retail.picture_rows:
         parts.append(f"{retail.picture_rows:,} picture-only rows skipped")
     return f"{', '.join(parts)}\nFile fingerprint (SHA-256): {retail.source_sha256}"

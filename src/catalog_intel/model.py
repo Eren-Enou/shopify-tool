@@ -32,6 +32,7 @@ class IssueCode(StrEnum):
     INVALID_PRICE = "invalid_price"
     ZERO_PRICE = "zero_price"
     INVALID_VALUE = "invalid_value"
+    NO_VENDOR = "no_vendor"
     ENCODING = "encoding"
 
 
@@ -95,6 +96,9 @@ class RetailPriceList:
     prices: tuple[RetailPrice, ...]
     issues: tuple[Issue, ...]
     picture_rows: int = 0  # rows of a Shopify file that hold a picture and no variant
+    vendors: tuple[str, ...] = ()  # all vendors a Shopify file names
+    vendor: str | None = None  # the only vendor whose prices were used, if one was chosen
+    other_vendor_rows: int = 0
 
 
 @dataclass(frozen=True)

@@ -20,7 +20,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from .. import __version__, demo
-from ..describe import LARGE_COST_INCREASE
+from ..describe import LARGE_COST_INCREASE, cautions
 from ..export_report import write_report
 from ..ingest import SourceTable, read_table
 from ..mapping import Mapping, RetailMapping
@@ -42,7 +42,17 @@ from .table import (
     highlights,
     visible_rows,
 )
-from .widgets import ACCENT, MUTED, REVIEW_COLOR, URGENT_COLOR, Card, Guide, scale
+from .widgets import (
+    ACCENT,
+    CAUTION_BACKGROUND,
+    CAUTION_TEXT,
+    MUTED,
+    REVIEW_COLOR,
+    URGENT_COLOR,
+    Card,
+    Guide,
+    scale,
+)
 
 APP_NAME = "Supplier Catalog Intelligence"
 FILE_TYPES = [("Excel and CSV files", "*.xlsx *.csv"), ("All files", "*.*")]
@@ -232,9 +242,23 @@ class App:
         ttk.Label(bar, text="Target gross margin").pack(side="right", padx=6)
         self.hint_text = ttk.Label(parent, textvariable=self.hint, padding=(12, 0, 12, 8))
         self.hint_text.pack(fill="x")
+        # What could make the results as a whole misleading. Only shown when there is something.
+        self.caution = tk.Label(
+            parent,
+            background=CAUTION_BACKGROUND,
+            foreground=CAUTION_TEXT,
+            justify="left",
+            anchor="w",
+            padx=self.px(10),
+            pady=self.px(7),
+        )
+        self.caution.bind(
+            "<Configure>",
+            lambda event: self.caution.configure(wraplength=event.width - self.px(24)),
+        )
 
     def _cards(self, parent: ttk.Frame) -> None:
-        bar = ttk.Frame(parent, padding=(12, 0, 12, 10))
+        bar = self.cards_bar = ttk.Frame(parent, padding=(12, 0, 12, 10))
         bar.pack(fill="x")
         self.cards = []
         for column in range(CARDS):
@@ -581,11 +605,16 @@ class App:
             self.refresh_snapshots()
             return True
 
+        def move(snapshot: Snapshot, newer: bool) -> None:
+            self.store.move_snapshot(snapshot.id, newer=newer)
+            self.refresh_snapshots()
+
         self.dialog = HistoryDialog(
             self.root,
             supplier.name,
             lambda: self.store.snapshots(supplier, archived=True),
             change,
+            move,
         )
 
     def _confirm(self, question: str, window: tk.Misc | None = None) -> bool:
@@ -641,10 +670,16 @@ class App:
         def change() -> None:
             self.dialog = MappingDialog(self.root, self.run, path, Mapping, mapping, review)
 
+        summary = f"{len(catalog.records):,} rows with prices in {mapping.currency}."
+        if earlier := self.store.snapshots(supplier):
+            summary += (
+                f" It becomes the latest catalog, after {earlier[-1].source_name}. If it is older, "
+                "import it and then change the order in the catalog history."
+            )
         self.dialog = ReviewDialog(
             self.root,
             f"{path.name} for {supplier.name}",
-            f"{len(catalog.records):,} rows with prices in {mapping.currency}.",
+            summary,
             catalog.issues,
             warnings,
             ("Import anyway" if warnings else "Import", save),
@@ -705,7 +740,9 @@ class App:
 
         # Always shown, filled in from last time, so that a wrong choice can be corrected.
         saved = settings.mapping if settings else None
-        self.dialog = MappingDialog(self.root, self.run, path, RetailMapping, saved, done)
+        self.dialog = MappingDialog(
+            self.root, self.run, path, RetailMapping, saved, done, supplier.name
+        )
 
     def apply_target(self) -> None:
         target = parse_target_margin(self.target.get())
@@ -848,6 +885,8 @@ class App:
                     f"Margins use your prices from {retail.source_name} ({retail.currency}), which "
                     f"has {priced:,} of these {len(self.rows):,} products."
                 )
+                if retail.vendor:
+                    hint += f" Only the vendor {retail.vendor} is used."
                 if results.comparison.old:
                     hint += " Old margins use the same prices with the earlier cost."
             else:
@@ -856,6 +895,14 @@ class App:
                     f"None of the SKUs in {retail.source_name} match this supplier's products. "
                     "Check that it is the right file and SKU column."
                 )
+        found = cautions(results.comparison, results.report) if results else []
+        self.caution.configure(text="\n".join(found))
+        if found:
+            self.caution.pack(
+                fill="x", padx=self.px(12), pady=(0, self.px(10)), before=self.cards_bar
+            )
+        else:
+            self.caution.pack_forget()
         self.hint.set(hint)
         self.hint_text.configure(style=style)
 
@@ -1040,7 +1087,8 @@ class App:
             "2. It fell below your target margin because the cost went up.\n"
             "3. It was already below your target margin.\n"
             "4. You sell it, but it is not in the supplier's latest file. That does not prove it "
-            "is discontinued: ask the supplier.\n"
+            "is discontinued: ask the supplier. If the whole file looks incomplete, a note above "
+            "the results says so instead.\n"
             f"5. Its cost went up by {LARGE_COST_INCREASE}% or more, even if the margin holds.\n"
             "6. Its data has to be checked, for example because the SKU appears twice or the cost "
             "is not a number. Nothing is calculated from such data.\n\n"

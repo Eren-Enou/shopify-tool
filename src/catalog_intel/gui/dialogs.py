@@ -21,6 +21,8 @@ from .widgets import scale
 
 NOT_USED = "(not used)"
 CHOOSE = "(choose a column)"
+CHOOSE_VENDOR = "(choose a vendor)"
+ALL_VENDORS = "(all vendors)"
 LABELS = {
     "sku": "SKU / item number",
     "cost": "Wholesale cost",
@@ -128,8 +130,10 @@ class MappingDialog(Dialog):
         kind: type[Mapping],
         initial: Mapping | None,
         done: Callable[[Mapping, SourceTable], None],
+        supplier_name: str = "",
     ) -> None:
         super().__init__(parent, "Match columns")
+        self._supplier_name = supplier_name
         self._run, self._path, self._kind = run, path, kind
         self._done = done
         # Columns to select once they are found. They survive reading the wrong row or sheet.
@@ -148,6 +152,11 @@ class MappingDialog(Dialog):
         )
         self.columns = {f: tk.StringVar(value=self._none(f)) for f in kind.AVAILABLE}
         self.samples = {f: tk.StringVar() for f in kind.AVAILABLE}
+        saved = isinstance(initial, RetailMapping)
+        self.vendor = tk.StringVar(
+            value=(initial.vendor or ALL_VENDORS) if saved else CHOOSE_VENDOR
+        )
+        self.vendors: tuple[str, ...] = ()
         self.message = tk.StringVar()
 
         self.continue_button, _ = self.buttons(("Continue", self.submit), ("Cancel", self.destroy))
@@ -273,6 +282,7 @@ class MappingDialog(Dialog):
         for child in self.preset.winfo_children():
             child.destroy()
         columns = shopify.price_columns(headers) if self._kind is RetailMapping else None
+        self.vendors = self._find_vendors() if columns else ()
         if not columns:
             self.preset.configure(height=1)
             return
@@ -285,11 +295,37 @@ class MappingDialog(Dialog):
             if not self.currency.get():
                 self.message.set("Shopify's file does not say the currency. Choose your store's.")
 
-        ttk.Label(self.preset, text="This looks like a Shopify product export.").pack(
-            side="left", pady=(10, 0)
+        line = ttk.Frame(self.preset)
+        line.pack(fill="x", pady=(10, 0))
+        ttk.Label(line, text="This looks like a Shopify product export.").pack(side="left")
+        self.preset_button = ttk.Button(line, text="Use Shopify columns", command=use)
+        self.preset_button.pack(side="left", padx=10)
+        if len(self.vendors) < 2:
+            return
+        if self.vendor.get() not in (CHOOSE_VENDOR, ALL_VENDORS, *self.vendors):
+            self.vendor.set(CHOOSE_VENDOR)
+        ttk.Label(line, text="Vendor *").pack(side="left", padx=(14, 6))
+        self.vendor_box = ttk.Combobox(
+            line,
+            textvariable=self.vendor,
+            values=(CHOOSE_VENDOR, *self.vendors, ALL_VENDORS),
+            state="readonly",
+            width=30,
         )
-        self.preset_button = ttk.Button(self.preset, text="Use Shopify columns", command=use)
-        self.preset_button.pack(side="left", padx=10, pady=(10, 0))
+        self.vendor_box.pack(side="left")
+        ttk.Label(
+            self.preset,
+            text=f"This file has {len(self.vendors)} vendors. Choose the one that is "
+            f"{self._supplier_name}, so that the price of another supplier's product with the same "
+            "SKU is never used. If you store brands as vendors, choose all vendors.",
+            style="Muted.TLabel",
+            wraplength=self.px(880),
+        ).pack(anchor="w", pady=(6, 0))
+
+    def _find_vendors(self) -> tuple[str, ...]:
+        table = self.preview.table
+        found = shopify.row_vendors(table.headers, [[c.text for c in r.cells] for r in table.rows])
+        return tuple(sorted({v for v in found or () if v}, key=str.casefold))
 
     def read_file(self) -> None:
         text = self.header_row.get().strip()
@@ -366,6 +402,14 @@ class MappingDialog(Dialog):
                 raise CatalogError(f"Choose the column for '{LABELS[field]}'.")
         if not self.currency.get().strip():
             raise CatalogError("Choose the currency of the prices in this file.")
+        extra = {}
+        if len(self.vendors) > 1:
+            if self.vendor.get() == CHOOSE_VENDOR:
+                raise CatalogError(
+                    f"Choose the vendor that is {self._supplier_name}, or all vendors."
+                )
+            if self.vendor.get() != ALL_VENDORS:
+                extra["vendor"] = self.vendor.get()
         layout = self.preview.layout
         mapping = self._kind(
             fields=fields,
@@ -375,6 +419,7 @@ class MappingDialog(Dialog):
             sheet=layout.sheet,
             delimiter=layout.delimiter,
             encoding=layout.encoding,
+            **extra,
         )
         mapping.resolve(self.preview.table.headers)
         return mapping
@@ -450,7 +495,7 @@ class ReviewDialog(Dialog):
             self.set_default(None)  # a doubtful import must be chosen deliberately
             ttk.Label(
                 self.body,
-                text="Is this the right supplier?\n" + "\n".join(warnings),
+                text="Please check before importing:\n" + "\n".join(warnings),
                 style="Error.TLabel",
                 wraplength=self.px(740),
             ).pack(anchor="w", pady=(8, 4))
@@ -494,11 +539,15 @@ class HistoryDialog(Dialog):
         supplier_name: str,
         load: Callable[[], Sequence[Snapshot]],
         change: Callable[[Snapshot, tk.Misc], bool],
+        move: Callable[[Snapshot, bool], None],
     ) -> None:
         super().__init__(parent, "Catalog history")
-        self._load, self._change = load, change
-        _, self.change_button = self.buttons(
-            ("Close", self.destroy), ("Archive...", self.change_chosen)
+        self._load, self._change, self._move = load, change, move
+        _, self.change_button, self.older_button, self.newer_button = self.buttons(
+            ("Close", self.destroy),
+            ("Archive...", self.change_chosen),
+            ("Move down (older)", lambda: self.move_chosen(newer=False)),
+            ("Move up (newer)", lambda: self.move_chosen(newer=True)),
         )
         ttk.Label(self.body, text=f"Catalogs from {supplier_name}", style="Heading.TLabel").pack(
             anchor="w"
@@ -507,7 +556,9 @@ class HistoryDialog(Dialog):
             self.body,
             text="Imported a file for the wrong supplier, or the wrong file? Archive it. An "
             "archived catalog is left out of every comparison. It is not deleted, and you can "
-            "bring it back here at any time.",
+            "bring it back here at any time.\n"
+            "The newest is at the top. If you imported an older price list after a newer one, "
+            "move it down, or cost increases will look like decreases.",
             wraplength=self.px(700),
         ).pack(anchor="w", pady=(2, 10))
         frame = ttk.Frame(self.body)
@@ -555,6 +606,15 @@ class HistoryDialog(Dialog):
         self.change_button.state(["!disabled" if chosen else "disabled"])
         archived = bool(chosen) and self.snapshots[chosen[0]].archived_at
         self.change_button.configure(text="Bring back" if archived else "Archive...")
+        places = self.view.get_children()
+        place = places.index(chosen[0]) if chosen else None
+        self.newer_button.state(["!disabled" if place else "disabled"])  # not the first
+        can_go_down = place is not None and place < len(places) - 1
+        self.older_button.state(["!disabled" if can_go_down else "disabled"])
+
+    def move_chosen(self, newer: bool) -> None:
+        self._move(self.snapshots[self.view.selection()[0]], newer)
+        self.refresh()
 
     def change_chosen(self) -> None:
         if self._change(self.snapshots[self.view.selection()[0]], self):

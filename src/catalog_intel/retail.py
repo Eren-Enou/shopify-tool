@@ -7,7 +7,15 @@ from pathlib import Path
 from . import shopify
 from .ingest import BLANK, read_table
 from .mapping import RetailMapping
-from .model import CatalogError, Issue, RetailPrice, RetailPriceList, Supplier
+from .model import (
+    CatalogError,
+    Issue,
+    IssueCode,
+    RetailPrice,
+    RetailPriceList,
+    Severity,
+    Supplier,
+)
 from .normalize import check_repeated_skus, has_extra_values, read_money, read_sku
 
 
@@ -16,14 +24,29 @@ def read_retail_prices(path: Path, mapping: RetailMapping, supplier: Supplier) -
     columns = mapping.resolve(table.headers)
     issues = list(table.issues)
     prices = []
-    pictures = 0
-    for row in table.rows:
+    pictures = others = 0
+    by_row = shopify.row_vendors(table.headers, [[c.text for c in r.cells] for r in table.rows])
+    vendors = sorted({v for v in by_row or () if v}, key=str.casefold)
+    if mapping.vendor and mapping.vendor not in vendors:
+        raise CatalogError(
+            f"'{path.name}' has no products of the vendor '{mapping.vendor}'. Choose your retail "
+            "prices again and pick the vendor."
+        )
+    for number, row in enumerate(table.rows):
         if shopify.picture_row(table.headers, [c.text for c in row.cells]):
             pictures += 1
             continue
 
         def report(code, severity, message, field=None, number=row.number):
             issues.append(Issue(code, severity, message, number, field))
+
+        if mapping.vendor and by_row[number] != mapping.vendor:
+            if by_row[number]:
+                others += 1
+            else:
+                message = f"The row names no vendor, so it was not used for {mapping.vendor}."
+                report(IssueCode.NO_VENDOR, Severity.WARNING, message)
+            continue
 
         sku_cell, price_cell = (
             row.cells[columns[f]] if columns[f] < len(row.cells) else BLANK
@@ -52,4 +75,7 @@ def read_retail_prices(path: Path, mapping: RetailMapping, supplier: Supplier) -
         tuple(prices),
         tuple(issues),
         pictures,
+        tuple(vendors),
+        mapping.vendor,
+        others,
     )

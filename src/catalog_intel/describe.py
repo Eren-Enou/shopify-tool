@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from .compare import Change, ProductChange
-from .pricing import MarginStatus, Profitability
+from .compare import Change, Comparison, ProductChange
+from .pricing import MarginStatus, Profitability, ProfitabilityReport
 
 # A supplier raising a cost by this much deserves a look even while the margin holds.
 LARGE_COST_INCREASE = Decimal(10)  # percent
@@ -46,6 +46,57 @@ FIELD_LABELS = {
 }
 
 
+def cautions(comparison: Comparison, report: ProfitabilityReport | None) -> list[str]:
+    """What could make the results as a whole misleading."""
+    found = []
+    counts = comparison.counts()
+    missing, new = counts[Change.MISSING.value], counts[Change.NEW.value]
+    listed_before, listed_now = len(comparison.changes) - new, len(comparison.changes) - missing
+    unreadable = sum(r.sku is None for r in comparison.new.records)
+    if comparison.latest_incomplete and comparison.earlier_incomplete:
+        found.append(
+            f"The two files have few products in common: {missing:,} of {listed_before:,} earlier "
+            f"products are not in the latest file, and {new:,} of {listed_now:,} are new. The "
+            "supplier may have changed how it writes SKUs, or one file may be for something else."
+        )
+    elif comparison.latest_incomplete:
+        found.append(
+            f"The latest file may be incomplete: {missing:,} of {listed_before:,} earlier products "
+            "are not in it. They are not counted as needing attention, and changes to them cannot "
+            "be seen. Ask the supplier for the full list."
+        )
+    elif comparison.earlier_incomplete:
+        found.append(
+            f"The earlier file may be incomplete: {new:,} of {listed_now:,} products are not in "
+            "it. They may not be new, and their cost changes are not shown. Compare with an older "
+            "catalog if you have one."
+        )
+    if missing and unreadable and not comparison.latest_incomplete:
+        found.append(
+            f"{_count(unreadable, 'row')} of the latest file {_has(unreadable)} no usable SKU, so "
+            "some products shown as not in it may still be listed."
+        )
+    if report and report.shared_skus:
+        found.append(
+            f"{_count(len(report.shared_skus), 'SKU')} also {_belongs(len(report.shared_skus))} to "
+            "another supplier, and your price file covers both. No margin is shown for them. Use a "
+            "price file with only this supplier's products."
+        )
+    return found
+
+
+def _count(number: int, what: str) -> str:
+    return f"{number:,} {what}{'' if number == 1 else 's'}"
+
+
+def _has(number: int) -> str:
+    return "has" if number == 1 else "have"
+
+
+def _belongs(number: int) -> str:
+    return "belongs" if number == 1 else "belong"
+
+
 def attention(p: ProductChange, m: Profitability | None) -> tuple[tuple[int, str], ...]:
     """Why a product needs the merchant's attention: (urgency, reason), most urgent first.
 
@@ -60,7 +111,7 @@ def attention(p: ProductChange, m: Profitability | None) -> tuple[tuple[int, str
             found.append((1, "Fell below target margin"))
         else:
             found.append((2, "Below target margin"))
-    if p.change is Change.MISSING and m and m.in_retail_file:
+    if p.change is Change.MISSING and not p.in_doubt and m and m.in_retail_file:
         found.append((3, "You sell it, but it is not in the latest file"))
     rise = p.cost_change_percent
     if rise is not None and rise >= LARGE_COST_INCREASE:
@@ -97,7 +148,11 @@ def notes(p: ProductChange, m: Profitability | None) -> list[str]:
     found = [n for n in p.notes if not m or "same product" in n] + list(m.reasons if m else ())
     lines = [note[0].upper() + note[1:] + "." for note in found]
     if p.change is Change.MISSING:
-        lines.append("This product is not in the latest file. It may not be discontinued.")
+        lines.append(
+            "This product is not in the latest file, which may be incomplete."
+            if p.in_doubt
+            else "This product is not in the latest file. It may not be discontinued."
+        )
     return lines
 
 

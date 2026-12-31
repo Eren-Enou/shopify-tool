@@ -48,7 +48,7 @@ def test_archiving_leaves_out_a_catalog_and_deletes_nothing(store, tmp_path, map
     assert store.profile(acme) == mapping
     with pytest.raises(CatalogError, match="Snapshot 3 is archived"):
         load_comparison(store, acme, 2, 3)
-    with pytest.raises(CatalogError, match="already imported as snapshot 3. That catalog is arch"):
+    with pytest.raises(CatalogError, match="already imported as catalog 3. That catalog is arch"):
         add(store, acme, wrong_mapping, "wrong", "X", "Y")
     assert dump(tmp_path / "live.db") == history
 
@@ -120,7 +120,7 @@ def test_restore_replaces_history_and_keeps_a_copy(store, tmp_path, mapping):
     add(store, acme, mapping, "mar", "A")  # still fully usable
 
 
-@pytest.mark.parametrize("version", [1, 2, 3])
+@pytest.mark.parametrize("version", [1, 2, 3, 4])
 def test_backup_from_an_earlier_version_is_upgraded_in_memory(store, tmp_path, version):
     path = restore(f"schema_v{version}.sql", tmp_path / "old.db")
     before, tables = path.read_bytes(), dump(path)
@@ -184,6 +184,44 @@ def test_version_3_history_and_settings_survive_the_upgrade(tmp_path):
         assert len(store.snapshots(northwind)) == 2
     assert dump(path, tables) == before
     assert dump(tmp_path / "old-before-upgrade-from-v3.db", tables) == before
+
+
+def test_release_candidate_1_history_survives_the_upgrade(tmp_path):
+    path = restore("schema_v4.sql", tmp_path / "old.db")
+    tables = (*HISTORY, "supplier_profile", "supplier_retail", "snapshot_archive")
+    before = dump(path, tables)
+    with Store(path) as store:
+        northwind = store.supplier("northwind")
+        assert store.retail_settings(northwind).mapping.vendor is None
+        assert [s.id for s in store.snapshots(northwind)] == [1, 2]
+        assert [s.id for s in store.snapshots(northwind, archived=True)] == [1, 2, 3]
+    assert dump(path, tables) == before
+    assert dump(tmp_path / "old-before-upgrade-from-v4.db", tables) == before
+
+
+def test_catalogs_imported_in_the_wrong_order_can_be_moved(store, tmp_path, mapping):
+    acme, other = store.add_supplier("acme", "Acme"), store.add_supplier("other", "Other")
+    for name, cost in (("dec", "12"), ("sep", "10")):  # the newer price list came first
+        store.add_snapshot(acme, name, name, mapping, catalog("A", cost=cost))
+        add(store, other, mapping, f"other-{name}", "Z")
+    assert load_comparison(store, acme).changes[0].change.value == "cost_decrease"
+    history = dump(tmp_path / "live.db")
+
+    names = [s.source_name for s in store.snapshots(acme)]
+    store.move_snapshot(3, newer=True)  # already the newest: nothing happens
+    assert [s.source_name for s in store.snapshots(acme)] == names == ["dec", "sep"]
+    store.move_snapshot(3, newer=False)
+    assert [s.source_name for s in store.snapshots(acme)] == ["sep", "dec"]
+    comparison = load_comparison(store, acme)
+    assert comparison.changes[0].cost_difference == 2
+    assert [s.id for s in store.snapshots(other)] == [2, 4]
+
+    store.add_snapshot(acme, "jan", "jan", mapping, catalog("A", cost="13"))
+    assert [s.source_name for s in store.snapshots(acme)] == ["sep", "dec", "jan"]
+    store.move_snapshot(5, newer=False)
+    store.move_snapshot(5, newer=False)
+    assert [s.source_name for s in store.snapshots(acme)] == ["jan", "sep", "dec"]
+    assert dump(tmp_path / "live.db")["snapshot"][:4] == history["snapshot"]
 
 
 def test_archive_on_the_command_line(tmp_path, capsys, write_csv, mapping):

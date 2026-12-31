@@ -116,5 +116,5 @@ def test_chart_sheets_and_long_cells_are_not_a_problem(tmp_path, write_csv, mapp
 
 
 def test_missing_file(tmp_path, mapping):
-    with pytest.raises(CatalogError, match="Could not read"):
+    with pytest.raises(CatalogError, match="was not found. It may have been moved"):
         read_table(tmp_path / "none.csv", mapping)

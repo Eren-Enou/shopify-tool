@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from .compare import Change, Comparison, ProductChange
+from .describe import cautions
 from .ingest import read_table
 from .mapping import Mapping, RetailMapping, load_mapping
 from .model import CatalogError, Issue, Severity, Supplier
@@ -16,7 +17,7 @@ from .normalize import normalize
 from .pricing import Profitability, ProfitabilityReport, analyze, parse_target_margin, round_points
 from .retail import read_retail_prices
 from .store import Store
-from .workflow import import_warnings, load_comparison
+from .workflow import import_warnings, load_comparison, other_catalogs
 
 HEADINGS = {
     Change.NEW: "New products",
@@ -221,7 +222,9 @@ def _analyze(args) -> None:
     mapping = load_mapping(args.retail_mapping, RetailMapping)
     comparison = _compare_snapshots(args, allow_first=True)
     retail = read_retail_prices(args.retail, mapping, comparison.new.supplier)
-    report = analyze(comparison, retail, target)
+    with Store(args.db) as store:
+        others = other_catalogs(store, comparison.new.supplier, args.retail)
+    report = analyze(comparison, retail, target, others)
     _print_comparison(comparison)
     _print_profitability(report)
     _write_result(args.json, report)
@@ -263,18 +266,16 @@ def _print_comparison(result: Comparison) -> None:
     earlier = f"snapshot {old.id} ({old.source_name}) -> " if old else "first catalog, "
     print(f"{new.supplier.name}: {earlier}", end="")
     print(f"snapshot {new.id} ({new.source_name}), costs in {new.currency}\n")
-    unreadable = sum(r.sku is None for r in new.records)
     if old is None:
         print(f"Products: {len(result.changes)}. There is no earlier catalog to compare with.")
+    for caution in cautions(result, None):
+        print(f"Warning: {caution}")
     for change, heading in HEADINGS.items() if old else ():
         items = result.of(change)
         print(f"{heading}: {len(items)}")
         if change is not Change.UNCHANGED:
             for item in items:
                 print(f"  {_describe(item)}")
-        if change is Change.MISSING and items and unreadable:
-            print(f"  Note: {unreadable} row(s) in the latest catalog have no usable SKU, ", end="")
-            print("so some of these products may still be listed.")
     print(f"Duplicate or invalid identifiers: {len(result.identifier_problems)}")
     for problem in result.identifier_problems:
         rows = ", ".join(map(str, problem.rows))
@@ -318,6 +319,8 @@ def _print_profitability(report: ProfitabilityReport) -> None:
         print(f"{MARGIN_HEADINGS[key]}: {len(items)}")
         for item in items:
             print(f"  {_describe_margin(item)}")
+    if report.shared_skus:
+        print(f"SKUs that another supplier uses too: {', '.join(report.shared_skus)}")
     if report.unmatched_retail_skus:
         print(f"Retail SKUs in neither catalog: {', '.join(report.unmatched_retail_skus)}")
     print("\nRetail price file: ", end="")

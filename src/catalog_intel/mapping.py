@@ -116,11 +116,19 @@ class Mapping:
         return resolved
 
 
+@dataclass(frozen=True)
 class RetailMapping(Mapping):
     """Mapping for a merchant's own price file, which has the same layout options."""
 
-    REQUIRED = ("sku", "retail_price")
-    AVAILABLE = REQUIRED
+    REQUIRED: ClassVar[tuple[str, ...]] = ("sku", "retail_price")
+    AVAILABLE: ClassVar[tuple[str, ...]] = REQUIRED
+
+    vendor: str | None = None  # use only this vendor's rows of a Shopify file
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.vendor is not None and not (isinstance(self.vendor, str) and self.vendor.strip()):
+            raise CatalogError("Mapping 'vendor' must be text.")
 
 
 def load_mapping[M: Mapping](path: Path, kind: type[M] = Mapping) -> M:

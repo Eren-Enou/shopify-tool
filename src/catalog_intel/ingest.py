@@ -94,8 +94,15 @@ def read_table(path: Path, layout: FileLayout | Mapping) -> SourceTable:
 def _read_bytes(path: Path) -> bytes:
     try:
         data = path.read_bytes()
+    except FileNotFoundError as exc:
+        raise CatalogError(
+            f"'{path}' was not found. It may have been moved or renamed. Choose the file again."
+        ) from exc
     except OSError as exc:
-        raise CatalogError(f"Could not read '{path}': {exc.strerror}.") from exc
+        raise CatalogError(
+            f"Could not read '{path}': {exc.strerror}. If it is open in another program, close "
+            "it and try again."
+        ) from exc
     if not data:
         raise CatalogError(f"'{path.name}' is empty.")
     return data

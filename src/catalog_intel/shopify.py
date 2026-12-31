@@ -14,6 +14,7 @@ HANDLES = ("url handle", "handle")
 # Product handle, variant SKU, variant price
 COLUMN_SETS = (("url handle", "sku", "price"), ("handle", "variant sku", "variant price"))
 FIRST_OPTION = "option1 value"
+VENDOR = "vendor"
 
 
 def price_columns(headers: Sequence[str]) -> dict[str, str] | None:
@@ -24,6 +25,28 @@ def price_columns(headers: Sequence[str]) -> dict[str, str] | None:
             _, sku, price = (headers[names.index(name)] for name in wanted)
             return {"sku": sku, "retail_price": price}
     return None
+
+
+def row_vendors(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> list[str | None] | None:
+    """The vendor of each row, or None for a file that does not name vendors.
+
+    Only the first row of a product names its vendor. The rows of its other variants repeat the
+    handle and leave the vendor blank.
+    """
+    names = [h.casefold() for h in headers]
+    if price_columns(headers) is None or names.count(VENDOR) != 1:
+        return None
+    vendor = names.index(VENDOR)
+    handle = next(names.index(h) for h in HANDLES if h in names)
+
+    def value(row: Sequence[str], index: int) -> str:
+        return row[index].strip() if index < len(row) else ""
+
+    known: dict[str, str] = {}
+    for row in rows:
+        if value(row, handle) and value(row, vendor):
+            known.setdefault(value(row, handle), value(row, vendor))
+    return [value(row, vendor) or known.get(value(row, handle)) for row in rows]
 
 
 def picture_row(headers: Sequence[str], values: Sequence[str]) -> bool:

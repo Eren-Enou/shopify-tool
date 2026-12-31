@@ -9,6 +9,7 @@ from tkinter import ttk
 ACCENT = "#1f5f8b"
 URGENT_COLOR = "#a4262c"
 REVIEW_COLOR = "#8a5300"
+CAUTION_BACKGROUND, CAUTION_TEXT = "#fff4d6", "#5c3d00"
 CARD = "#ffffff"
 CARD_CHOSEN = "#e3eef6"
 BORDER = "#c9d1d9"

@@ -55,7 +55,7 @@ def test_example_comparison(imported, tmp_path):
     ]
     assert "4.50 -> 4.95 (+0.45, +10.00%)" in output
     assert "1020.00 -> 1075.5 (+55.50, +5.44%)" in output
-    assert "1 row(s) in the latest catalog have no usable SKU" in output
+    assert "1 row of the latest file has no usable SKU" in output
     # The snapshots were taken from these exact files, and the files are unchanged.
     assert [data["old_snapshot"]["source_sha256"], data["new_snapshot"]["source_sha256"]] == hashes
     assert [hashlib.sha256(p.read_bytes()).hexdigest() for p in (JANUARY, FEBRUARY)] == hashes

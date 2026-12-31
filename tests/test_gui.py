@@ -264,7 +264,7 @@ def test_problems_are_explained_and_nothing_is_saved(gui, write_csv):
     gui.accept()
     gui.open_import(JANUARY)
     gui.accept()
-    assert "already imported as snapshot 1" in gui.messages.pop()
+    assert "already imported as catalog 1" in gui.messages.pop()
 
     gui.choose_retail(currency="CAD")
     assert "in CAD but the catalog is in USD" in gui.messages.pop()
@@ -284,7 +284,7 @@ def test_moved_retail_file_is_reported_without_losing_the_comparison(gui, tmp_pa
     prices.unlink()
     gui.app.load()
     gui.settle()
-    assert "Margins are not shown. Could not read" in gui.app.hint.get()
+    assert "was not found. It may have been moved" in gui.app.hint.get()
     assert len(gui.shown()) == 11
 
 
@@ -435,12 +435,56 @@ def test_shopify_prices(gui):
     assert "does not say the currency" in dialog.message.get()
     dialog.currency.set("USD")
     dialog.continue_button.invoke()
+    assert "Choose the vendor that is Harbor & Pine, or all" in dialog.message.get()
+    assert dialog.vendors == ("Harbor & Pine", "Juniper Lane")
+    dialog.vendor.set("(all vendors)")
+    dialog.continue_button.invoke()
     gui.settle()
     assert gui.messages == []
     report = gui.app.results.report
     assert report.retail.picture_rows == 1
     assert report.unmatched_retail_skus == ("00440", "HM-530", "JL-CARD-01")
     assert dialog.winfo_exists() == 0
+
+    # The choice is offered again, and can be narrowed to the supplier.
+    gui.app.retail_button.invoke()
+    gui.settle()
+    assert gui.app.dialog.vendor.get() == "(all vendors)"
+    gui.app.dialog.vendor.set("Harbor & Pine")
+    gui.app.dialog.continue_button.invoke()
+    gui.settle()
+    assert "Only the vendor Harbor & Pine is used" in gui.app.hint.get()
+    assert "JL-CARD-01" not in gui.app.results.report.unmatched_retail_skus
+
+
+def test_partial_deliveries_and_wrong_order_are_pointed_out(gui, write_csv):
+    def goods(count, cost):
+        return "Item No.,Wholesale\n" + "".join(f"P{i},{cost}\n" for i in range(count))
+
+    gui.add_supplier()
+    gui.open_import(write_csv(goods(40, 12), "december.csv"))
+    gui.map_columns({"sku": "Item No.", "cost": "Wholesale"})
+    gui.accept()
+    assert not gui.app.caution.winfo_manager()
+    dialog = gui.open_import(write_csv(goods(10, 10), "september.csv"))
+    assert "30 of the 40 products in the last catalog" in dialog.warnings[0]
+    gui.accept()
+    assert "30 of 40 earlier products are not in it" in gui.app.caution.cget("text")
+    assert gui.app.caution.winfo_manager()
+
+    # September was the older one after all.
+    gui.app.history_button.invoke()
+    history = gui.app.dialog
+    history.view.selection_set("2")
+    gui.root.update()
+    assert history.newer_button.instate(["disabled"])
+    history.older_button.invoke()
+    gui.settle()
+    assert history.view.get_children() == ("1", "2")
+    assert history.older_button.instate(["disabled"])
+    assert "september" in gui.app.old_label.get() and "december" in gui.app.new_label.get()
+    assert len(gui.filter("cost_increase")) == 10
+    assert "The earlier file may be incomplete" in gui.app.caution.cget("text")
 
 
 def test_wide_files_do_not_widen_the_window(gui, write_csv):

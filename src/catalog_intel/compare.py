@@ -10,6 +10,10 @@ from enum import StrEnum
 from .model import INFO_FIELDS, CatalogError, CatalogRecord, Snapshot
 from .normalize import loose_key
 
+# When a file lacks this much of the other one, it may be incomplete rather than different.
+GAP_PRODUCTS = 5
+GAP_SHARE = Decimal("0.25")
+
 
 class Change(StrEnum):
     NEW = "new"
@@ -22,6 +26,11 @@ class Change(StrEnum):
     NEEDS_REVIEW = "needs_review"  # in both files, but duplicated or without a usable cost
 
 
+def is_gap(absent: int, total: int) -> bool:
+    """True when so many of `total` products are absent that the file may be incomplete."""
+    return absent >= GAP_PRODUCTS and absent >= total * GAP_SHARE
+
+
 @dataclass(frozen=True)
 class ProductChange:
     sku: str
@@ -30,6 +39,7 @@ class ProductChange:
     new_rows: tuple[CatalogRecord, ...]
     changed_fields: tuple[str, ...] = ()
     notes: tuple[str, ...] = ()
+    in_doubt: bool = False  # missing from a file that looks incomplete
 
     @property
     def old_cost(self) -> Decimal | None:
@@ -41,13 +51,13 @@ class ProductChange:
 
     @property
     def cost_difference(self) -> Decimal | None:
-        if self.old_cost is None or self.new_cost is None:
+        if not self.old_cost or not self.new_cost:  # unknown, or a placeholder of zero
             return None
         return self.new_cost - self.old_cost
 
     @property
     def cost_change_percent(self) -> Decimal | None:
-        if self.cost_difference is None or not self.old_cost:
+        if self.cost_difference is None:
             return None
         percent = self.cost_difference / self.old_cost * 100
         return percent.quantize(Decimal("0.01"), ROUND_HALF_UP)
@@ -67,6 +77,9 @@ class Comparison:
     new: Snapshot
     changes: tuple[ProductChange, ...]
     identifier_problems: tuple[IdentifierProblem, ...]
+    # Signs that a file was a partial delivery. Its gaps then say nothing about the products.
+    latest_incomplete: bool = False
+    earlier_incomplete: bool = False
 
     def of(self, change: Change) -> list[ProductChange]:
         return [c for c in self.changes if c.change is change]
@@ -82,6 +95,8 @@ class Comparison:
             "old_snapshot": None if self.old is None else _snapshot_dict(self.old),
             "new_snapshot": _snapshot_dict(self.new),
             "counts": self.counts(),
+            "latest_file_may_be_incomplete": self.latest_incomplete,
+            "earlier_file_may_be_incomplete": self.earlier_incomplete,
             "changes": [
                 {
                     "sku": c.sku,
@@ -129,11 +144,17 @@ def compare(old: Snapshot, new: Snapshot) -> Comparison:
         _classify(sku, tuple(old_by_sku.get(sku, ())), tuple(new_by_sku.get(sku, ())), shared)
         for sku in sorted(old_by_sku.keys() | new_by_sku.keys())
     ]
+    latest_incomplete = is_gap(len(old_by_sku.keys() - new_by_sku.keys()), len(old_by_sku))
+    earlier_incomplete = is_gap(len(new_by_sku.keys() - old_by_sku.keys()), len(new_by_sku))
+    if latest_incomplete:
+        changes = [replace(c, in_doubt=c.change is Change.MISSING) for c in changes]
     return Comparison(
         old,
         new,
         tuple(_note_similar(changes)),
         tuple(_problems(old, old_by_sku) + _problems(new, new_by_sku)),
+        latest_incomplete,
+        earlier_incomplete,
     )
 
 
@@ -162,6 +183,9 @@ def _classify(sku, old, new, info_fields) -> ProductChange:
             notes.append(f"appears {len(rows)} times in the {label} catalog")
         elif rows and rows[0].cost is None:
             notes.append(f"has no usable cost in the {label} catalog")
+        elif rows and rows[0].cost == 0:
+            # Usually a placeholder. Taken literally, the cost would have dropped by 100%.
+            notes.append(f"has a cost of zero in the {label} catalog")
     notes = tuple(notes)
 
     if not old:

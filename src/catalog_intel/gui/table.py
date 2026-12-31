@@ -93,11 +93,12 @@ def percent(fraction: Decimal | None) -> str:
 def build_rows(results: Results) -> list[Row]:
     margins = results.report.products if results.report else None
     currency = results.comparison.new.currency
+    target = results.report.target_margin if results.report else None
     groups: dict[str, set[str]] = {}
     if results.report:
         groups = {k: {p.product.sku for p in v} for k, v in results.report.groups().items()}
     return [
-        _row(i, product, margins[i] if margins else None, currency, groups)
+        _row(i, product, margins[i] if margins else None, currency, groups, target)
         for i, product in enumerate(results.comparison.changes)
     ]
 
@@ -148,7 +149,12 @@ def visible_rows(
 
 
 def _row(
-    key: int, p: ProductChange, m: Profitability | None, currency: str, groups: dict[str, set[str]]
+    key: int,
+    p: ProductChange,
+    m: Profitability | None,
+    currency: str,
+    groups: dict[str, set[str]],
+    target: Decimal | None,
 ) -> Row:
     name = (p.new_rows or p.old_rows)[0].name or ""
     change = p.cost_change_percent
@@ -192,12 +198,14 @@ def _row(
         sort,
         frozenset(filters),
         f"{p.sku} {name}".casefold(),
-        _details(p, m, name, currency),
+        _details(p, m, name, currency, target),
         p,
     )
 
 
-def _details(p: ProductChange, m: Profitability | None, name: str, currency: str) -> str:
+def _details(
+    p: ProductChange, m: Profitability | None, name: str, currency: str, target: Decimal | None
+) -> str:
     lines = [f"{p.sku}   {name}".rstrip()]
     # Data to be checked is explained in full by the notes below.
     if why := [text for urgency, text in attention(p, m) if urgency < CHECK]:
@@ -214,6 +222,11 @@ def _details(p: ProductChange, m: Profitability | None, name: str, currency: str
         lines.append(
             f"Gross profit per unit at your price: {before}{money(m.current_profit, currency)} now"
         )
+    if m and target is not None and m.minimum_retail_price is not None:
+        # The whole sum, so that a merchant can check it with a calculator.
+        cost, price = money(p.new_cost, currency), money(m.minimum_retail_price, currency)
+        share = f"{(target * 100).normalize():f}%"
+        lines.append(f"Price for target: {cost} / (100% - {share}) = {price}, rounded up")
     if rise := price_rise(m):
         lines.append(
             f"To reach your target, raise your price by {money(rise, currency)}, from "
