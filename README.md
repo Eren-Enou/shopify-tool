@@ -5,11 +5,12 @@ two versions: new and missing products, cost changes, changed product informatio
 need attention. With your own retail prices it also shows which products fall below a target gross
 margin. It works offline, needs no account, and never modifies imported files.
 
-**Status:** 1.0.0 release candidate 2, for evaluation. The Windows build is portable and not signed.
+**Status:** 1.0.0 release candidate 3, for evaluation. The Windows build is portable and not signed.
 Open points are in [PROJECT_PLAN.md](PROJECT_PLAN.md). For using the application, including a
 five-minute tour, see the [user guide](docs/user-guide/user-guide.html) (open it from a local copy;
 GitHub shows its source). `docs/evaluation` holds what external testers get, and `docs/launch` the
-demonstration script, draft product page and evaluation plan.
+demonstration script, draft product page, evaluation plan and the
+[results with real price lists](docs/launch/compatibility.md).
 
 ## Install
 
@@ -83,7 +84,7 @@ A JSON file states which supplier column holds each field; nothing is guessed. S
 
 | Option | Meaning |
 | --- | --- |
-| `fields` | `sku` and `cost` are required. Optional: `name`, `barcode`, `brand`, `category`, `description`, `msrp` |
+| `fields` | `sku` and `cost` are required. Optional: `name`, `barcode`, `brand`, `category`, `description`, `msrp`, and `units`: the units per case, when `cost` is for a whole case |
 | `currency` | Required three-letter code. Catalogs in different currencies are not compared |
 | `decimal_separator` | `.` (default) or `,` for text such as `1.234,56` |
 | `header_row` | Row holding the column names, default 1 |
@@ -126,6 +127,11 @@ read for each analysis and its prices are not stored.
 - Duplicate SKUs are reported and not compared; no row is picked over the others.
 - "Missing" means absent from the latest file, not discontinued. If at least a quarter of the products,
   and at least five, are absent from one of the files, the results say that it may be incomplete.
+- With `units`, the cost is the case price divided by the units, kept to six decimals. Without a usable number
+  of units the cost is unknown.
+- A new column with numbers, while the cost still comes from the old one, is pointed out before saving.
+- Values to the right of the last column name are an error in a CSV file, where they may mean that the values
+  have moved. In an Excel file they are only mentioned.
 - A cost of zero needs review and is not counted as a decrease.
 - An import where most costs doubled or halved is pointed out: the price may now be per case.
 - An import that looks like another supplier's file is pointed out before it is saved.
@@ -140,4 +146,4 @@ read for each analysis and its prices are not stored.
 .venv\Scripts\ruff check .
 ```
 
-`tests/test_gui.py` opens real windows and takes about 90 seconds; the rest takes about 5.
+`tests/test_gui.py` opens real windows and takes about 90 seconds; the rest takes about 10.

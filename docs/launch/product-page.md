@@ -1,7 +1,7 @@
 # Product page: draft copy
 
-Preliminary. Every statement describes something the release candidate does and that was tested with
-made-up files. Do not add customer numbers, quotes or savings until there are real ones. The product
+Preliminary. Every statement describes something the release candidate does and that was tested, with
+made-up files and with the published price lists in [compatibility.md](compatibility.md). Do not add customer numbers, quotes or savings until there are real ones. The product
 name, price and sales channel are not decided.
 
 ## Short description (for a listing or an email)
@@ -22,6 +22,10 @@ margin, and what to charge instead.
 **Set up a supplier once.** Tell the app which column holds the SKU and which the cost. The next price
 list from that supplier only needs a look and a click.
 *Screenshots: `3-match-columns-once.png`, `4-next-import-review.png`*
+
+**Price lists as they come.** Titles above the table, several sheets and prices per case do not have to be
+cleaned up in Excel first. You click the row with the column names, and choose the column with the units per
+case.
 
 **The most urgent first.** Products sold below cost, products that fell below your target, products you
 sell that are not in the new list, and large cost increases, each with the reason.
@@ -45,7 +49,7 @@ changed.
 ### Good to know
 
 - For 64-bit Windows. Reads `.xlsx` and `.csv` files, not PDF or `.xls`.
-- Compares price lists from the same supplier, by SKU.
+- Compares price lists from the same supplier, by SKU. Order forms without item numbers cannot be used.
 - Does not change prices in your store. You decide what to do.
 - One computer. Backups are made with a menu command.
 
@@ -53,7 +57,7 @@ changed.
 
 | Open point | Why |
 | --- | --- |
-| Shopify section | Not tried with a file from a real store |
+| Shopify section | Tried with one real product export that was saved again as Excel, not with a CSV file straight from a store |
 | "Excel file" | Reports were not opened in Microsoft Excel yet |
 | "For 64-bit Windows" | Only tested on Windows 11, on the development computer |
 | Unsigned application | Say so near the download until it is signed |

@@ -44,6 +44,10 @@ Each export has its own `export_*.py`. Keep Shopify details out of the other mod
   say so, and do not present its gaps as findings (`Comparison.latest_incomplete`).
 - A price that could belong to another supplier's product gives no margin.
 - Exported supplier text must stay text: it must never become an Excel formula.
+- A cost is for one unit. Divide a case price only by a units column the user chose, and never read units out of
+  a text such as "2 each".
+- Real price lists, prospects and customer answers belong in `private/`, which Git ignores. A defect found with
+  them gets a test with made-up products that have the same layout.
 - Raise `CatalogError` with a message a shop owner understands for anything the user can fix.
 - Unknown is not zero. When a cost or retail price is missing or ambiguous, return `None` with a
   reason and an `unknown` or `needs_review` status.

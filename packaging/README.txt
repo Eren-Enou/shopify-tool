@@ -17,7 +17,8 @@ one you were given. In PowerShell:
     Get-FileHash @ZIP@
 
 To continue: More info > Run anyway. If you are unsure, do not run it and ask the seller. Your
-company or antivirus software may also block programs that are not signed.
+company or antivirus software may also block programs that are not signed. On Windows 11 with Smart App
+Control turned on, it may be blocked with no way to continue. Do not turn that protection off for it.
 
 YOUR DATA
 Your history is not in this folder. It is in %LOCALAPPDATA%\CatalogIntel, on this computer only.

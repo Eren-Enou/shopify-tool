@@ -1,8 +1,13 @@
 # External evaluation: how to run it
 
 **Goal:** find out whether independent retailers have this problem, and whether some would pay $39–49 to
-solve it. Nothing about demand is known yet. Tests show that the application works with made-up files,
-not that anyone wants it.
+solve it. Nothing about demand is known yet. The application works with price lists that nine suppliers
+publish ([compatibility.md](compatibility.md)), which does not show that anyone wants it.
+
+**Ask about alternatives.** A search on 31 December 2026 found several new tools that compare supplier price
+lists or show margins, some free, most of them inside Shopify. Questions A8 and B6 matter most: what have
+people tried, and would they pay once for something that works offline, for any number of suppliers, without
+access to their store?
 
 ## What to send
 
@@ -20,15 +25,7 @@ Five to eight people who get price lists from suppliers as files and set their o
 shops in gifts, home goods, food, hobby or hardware, and freelancers who maintain catalogs for them. Friends
 who do not sell anything will be kind, and their answers will not help.
 
-> Subject: 30 minutes on supplier price lists?
->
-> Hi [name], I am building a small Windows application for shops that get price lists from suppliers. It
-> shows which costs changed and which products no longer make enough margin. Before I go further I want to
-> know if this is a real problem for people like you.
->
-> Would you try a test version with one of your own price lists and answer some questions? It takes about
-> 30 minutes. It works offline, and I do not need to see your files. It is an unsigned test version, so
-> Windows will show a warning when you start it. If it is of no use to you, that is what I need to hear.
+First messages for retailers, agencies and consultants are in [outreach.md](outreach.md).
 
 ## Reading the answers
 
@@ -40,6 +37,7 @@ Weigh what people did (A5 to A8) more than what they say they would do (B6).
 | They describe a recent missed increase and what it cost | The problem is real for them |
 | They used their own files, not only the demonstration | They care enough to spend time |
 | Several say "Yes, as it is now" at $39–49 | Worth offering for sale to them. Only a payment proves demand |
+| They already use a free tool or a Shopify app and are content | There is little to sell to them. Find out which, and why |
 | Several stop at the Windows warning | Sign the application before selling |
 
 Suggested bar before selling to strangers: at least five people used their own files without wrong figures,

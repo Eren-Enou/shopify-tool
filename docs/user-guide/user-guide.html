@@ -82,7 +82,16 @@ on screen, with the reasons and the lowest price that reaches your target.</p>
 file in Excel and save it as <code>.xlsx</code>. PDF files cannot be read.</li>
 <li>Start with the oldest price list you have. One is enough for margins; changes need two.</li>
 <li>Import complete price lists. If the supplier sends only what changed, everything else looks missing.</li>
-<li>If the column names are not on the first row, set the row at the top of the column window.</li>
+<li>You do not have to clean up the file first. If there are titles above the table, click the row that holds
+the column names. If there are several sheets, choose the one with the prices.</li>
+<li>Prices on separate sheets, such as products and spare parts, need a supplier each, for example "Alder" and
+"Alder, parts".</li>
+<li><strong>Is the price for a whole case?</strong> Then also choose the column with the units per case. The cost
+of one unit is the price divided by it. A row without a usable number of units has no cost, and the app says
+so.</li>
+<li>Does the price include sales tax or VAT? Then your prices must include it too. The app cannot check this.</li>
+<li>Some suppliers keep the old price column and add a new one. The review points out a new column with numbers.
+If it holds the current prices, choose <em>Change columns</em>.</li>
 <li>The app remembers the columns, your price file and your target margin for each supplier. If a
 supplier changes its columns, you are asked again.</li>
 <li>Your price file is read again every time, so new prices show up when you reopen the app or choose
@@ -90,7 +99,8 @@ supplier changes its columns, you are asked again.</li>
 </ul>
 
 <h2 id="results">Reading the results</h2>
-<p>A product <strong>needs attention</strong> for one of these reasons, most urgent first:</p>
+<p>A product <strong>needs attention</strong> for one of these reasons, most urgent first. Once you have added your
+prices, only products you sell count. The others are still in <em>All products</em>.</p>
 <table>
 <tr><th>Reason</th><th>Meaning</th></tr>
 <tr><td>Sells below cost</td><td>Your price is lower than the new wholesale cost.</td></tr>
@@ -112,6 +122,8 @@ their cost changes are hidden. Choose an older catalog next to <em>Compare</em>,
 incomplete one.</li>
 <li><strong>The files have few products in common.</strong> The supplier may write SKUs differently now,
 for example without leading zeros. Such products are not joined.</li>
+<li><strong>Most products seem to be sold below cost.</strong> The cost is probably for a whole case. Import the
+file again with its units per case, and archive the first import.</li>
 <li><strong>SKUs also belong to another supplier.</strong> See <a href="#shopify">Shopify prices</a>.</li>
 </ul>
 <h3>How margins are calculated</h3>
@@ -138,6 +150,8 @@ Without a vendor, the price of one could be compared with the cost of the other.
 vendors, choose <em>all vendors</em>. The app then shows no margin for a SKU that is also in the latest
 catalog of another supplier you have added, if your price file covers both. It cannot notice a supplier
 you have not added. The same goes for price files that are not from Shopify.</p>
+<p>If your store spells one supplier in several ways, choose <em>all vendors</em>. You can choose only one
+spelling.</p>
 <p>The SKU in Shopify must be the supplier's item number. Each variant is matched by its own SKU. Two
 variants with the same SKU are marked for checking, and variants without a SKU are listed under
 <em>Problems in the files</em>. Rows that only add a picture are skipped. The regular price is used, not
@@ -181,6 +195,7 @@ account can read it.</li>
 <tr><th>What you see</th><th>What to do</th></tr>
 <tr><td>"Windows protected your PC"</td><td>This release is not digitally signed. See <code>README.txt</code> next to the application before you decide.</td></tr>
 <tr><td>"No row has a usable cost"</td><td>Check the column for the wholesale cost, and whether amounts look like 1,234.56 or 1.234,56.</td></tr>
+<tr><td>"No column headers were found"</td><td>Click the row that holds the column names, or choose another sheet.</td></tr>
 <tr><td>"Broken quoting"</td><td>The CSV file is damaged. Ask for an Excel file, or open it in a spreadsheet program and save it again. Check SKUs with leading zeros afterwards.</td></tr>
 <tr><td>Margins are not shown</td><td>The line above the figures says why. Often the price file was moved: choose it again.</td></tr>
 <tr><td>The report cannot be written</td><td>Close it in Excel first.</td></tr>

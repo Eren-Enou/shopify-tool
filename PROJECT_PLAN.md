@@ -7,29 +7,34 @@ $200–500 in monthly sales. Users are independent retailers, catalog managers a
 and clear cost-change insight are worth paying for, compared with a spreadsheet or a one-off
 converter.
 
-## Where we stand (2026-12-30)
+## Where we stand (2026-12-31)
 
-**Technical readiness: verified with synthetic files on one Windows 11 computer.**
+**Technical readiness: good enough to show to prospective customers.** Checked on one Windows 11 computer.
 
 | Verified | How |
 | --- | --- |
-| Import, saved mappings, comparison, margins, Excel report | Automated tests and seven synthetic merchant scenarios in `tests/test_scenarios.py`, up to 10,000 products; 20,000 in a separate timing run |
-| Incomplete lists and shared SKUs do not give confident wrong results | Scenarios; the limits of these checks are listed below |
+| Real price lists can be read without cleaning them up | 14 published price sheets from nine suppliers, up to 67,833 products. See [compatibility.md](docs/launch/compatibility.md) |
+| Comparison, margins, Excel report | Automated tests and synthetic merchant scenarios; one genuine pair of lists, whose prices were equal |
+| Shopify prices | Shopify's sample file, and one real product export that had been saved again as Excel |
+| Results agree with an independent calculation | [workflow-comparison.md](docs/launch/workflow-comparison.md) |
 | Histories of all earlier versions open | Databases in `tests/data` |
 | The packaged application runs with Python removed from the search path | Self-test of the build |
 
-Release candidate 1.0.0rc2 was built from commit `80dc3df`; a separate clone gave identical files.
+Release candidate 1.0.0rc3 is being built from this state.
 
-| File in `dist` (not published) | SHA-256 |
-| --- | --- |
-| `SupplierCatalogIntelligence-1.0.0rc2-evaluation.zip` | `0c281cda18ca0b5033b6cfc68134553e45c58df77672e559b4aefd6b81a0beb8` |
-| `SupplierCatalogIntelligence-1.0.0rc2-windows-x64.zip` | `b0d1d8af2180c5ac780ae6fac355d783daf90dea153e7930d831a67ef1a8c6f8` |
+**Commercial viability: unproven, and harder than assumed.** Nobody outside the project has used the
+application, and no one has been asked to pay.
 
-**Commercial demand: unverified.** Nobody outside the project has used the application, and no one has
-been asked to pay. Not known: whether retailers have this problem often enough, whether their lists come
-as Excel or CSV files, and whether $39–49 is acceptable. The synthetic scenarios are not external
-validation. The next step is the evaluation in [docs/launch/beta-plan.md](docs/launch/beta-plan.md), not
-more features.
+- Since August 2026 several tools for the same problem have appeared, some free. At least one Shopify app
+  compares supplier lists, applies a margin floor and suggests prices, with a free plan for one supplier. Its
+  store page showed no reviews on 2026-12-31, so demand is unproven for them too.
+- What sets this application apart: one payment, any number of suppliers, no access to the store, usable
+  without Shopify, local history, prices per case, and doubtful rows explained. Whether anyone pays $39–49
+  for that is the question to answer next.
+- For a practiced spreadsheet user with one supplier it is not clearly less work than formulas.
+
+**Further development is not justified before customers have tried it.** The next step is the evaluation in
+[docs/launch/beta-plan.md](docs/launch/beta-plan.md).
 
 ## Milestones
 
@@ -41,11 +46,12 @@ more features.
 | 7–8 | Retail price import, margins, target margin | Done |
 | 9–10 | Desktop interface | Done |
 | 11 | Comparison report | Done as an Excel workbook |
-| 12 | Reliability, archiving, backup and restore | Done with synthetic files; real supplier files are still missing |
-| 13 | Shopify product CSV as a price source | Done from the documentation; not tried with a real export |
-| 13 | Windows packaging | Release candidate 1.0.0rc2, portable ZIP; clean-machine test is still missing |
+| 12 | Reliability, archiving, backup and restore | Done; also tried with published real price lists |
+| 13 | Shopify product CSV as a price source | Done; not tried with a CSV file straight from a store |
+| 13 | Windows packaging | Release candidate 1.0.0rc3, portable ZIP; clean-machine test is still missing |
 | 14 | Demonstration, user guide | Done |
 | 14 | Acceptance audit, evaluation package for external testers | Done; no tester has received it yet |
+| 14 | Real-world compatibility | Done: seven defects resolved |
 | After release | Shopify new-product export | Needs an authorized development store to prove it correct |
 
 ## Acceptance criteria for the release
@@ -59,7 +65,7 @@ more features.
 6. The Shopify new-product export is not part of the first release (decided 2026-12-29), because it
    could not be tested in a development store.
 
-Criteria 2–4 are met with synthetic files. Criterion 1 works in tests, but no nontechnical user has tried
+Criteria 2–4 are met with synthetic files, and as far as they allow with real price lists. Criterion 1 works in tests, but no nontechnical user has tried
 it yet. Criterion 5 is only shown on the development machine, with
 Python removed from the search path.
 
@@ -68,14 +74,35 @@ Python removed from the search path.
 | Blocker | Who |
 | --- | --- |
 | Run the ZIP on a Windows PC that has never had this project or Python | Owner, or a tester |
-| Import at least two real price lists from two suppliers, and one real Shopify export | Owner |
+| Try one CSV file exported straight from a real Shopify store | Owner, or a tester with a store |
 | Open an exported report in Microsoft Excel; so far only LibreOffice was used | Owner |
-| Decide on code signing. Unsigned, Windows warns every buyer | Owner |
+| Decide on code signing or the Microsoft Store; see below | Owner |
 | Decide the product name, price, sales channel, license terms for buyers and support contact | Owner |
 | Approve publishing the binary | Owner |
 
 The repository stays public (owner's decision, 2026-12-29). It has no open-source license, and adding
 one needs the owner's approval.
+
+## Distribution: installer or ZIP (assessed 2026-12-31)
+
+**Recommendation: keep the ZIP for the evaluation, and do not build an installer now.** The barrier is the
+missing signature, not the ZIP. An unsigned installer gets the same warning, and needs the same maintenance.
+What an installer would add is a Start menu entry and removal through Windows settings.
+
+| Way | Cost | Effect on the warning, according to Microsoft |
+| --- | --- | --- |
+| Unsigned, as now | None | "Windows protected your PC", again for each version. Smart App Control can block it entirely |
+| Signed with a purchased certificate (OV) | About $150–300 a year | The publisher's name is shown. The warning stays until enough people have downloaded it, often several weeks. An EV certificate no longer helps |
+| Azure Artifact Signing | From about $10 a month; individuals only in the US and Canada | The same |
+| Microsoft Store, as an MSIX package | No fee for individuals | Microsoft signs it, and there is no warning |
+
+The Store looks like the best way to remove this barrier for $0, but needs an account, a review and a new kind
+of package. Whether the history and the file dialogs work in such a package is untested. Decide after the first
+testers: if they stop at the warning, this comes before any feature. Sources:
+[signing options](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options),
+[SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation).
+
+Not available here, so not tested: a second Windows computer, a virtual machine, Windows 10, Microsoft Excel.
 
 ## Known limits of the release candidate
 
@@ -86,7 +113,10 @@ one needs the owner's approval.
   cannot work for a supplier that is not in the history.
 - A list counts as possibly incomplete when it lacks at least a quarter of the products, and at least
   five. Smaller gaps are listed as "Not in latest file" without a warning.
-- A change of unit is only noticed when most costs at least doubled or halved.
+- A change of unit is only noticed when most costs at least doubled or halved, or when most products seem to be
+  sold below cost.
+- One price sheet per supplier, and one vendor spelling per Shopify file. Order forms without item numbers
+  cannot be read.
 - Backups are only made when the user asks, apart from the copies before an upgrade or a restore.
 - Exporting 20,000 products takes about 14 seconds in the background. Showing them freezes the window
   for one to two seconds.

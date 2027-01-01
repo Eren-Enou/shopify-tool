@@ -11,8 +11,11 @@
 <p>Version @VERSION@.</p>
 <h2>What has not been tested</h2>
 <ul>
-<li>It was tested with made-up price lists only, not yet with files from real suppliers.</li>
-<li>The Shopify columns come from Shopify's documentation. No file exported from a real store was tried.</li>
+<li>It was tested with made-up files and with price lists that nine suppliers publish. Yours may look different. Only
+one supplier had two published versions, and their prices were the same. Price changes were mostly tested with
+made-up lists.</li>
+<li>The Shopify columns come from Shopify's documentation. One real product export was tried, but it had been saved
+again as an Excel file. A CSV file straight from a store is still untested.</li>
 <li>It was tested on one Windows 11 computer. A computer without developer tools, and Windows 10, are still
 untested.</li>
 <li>Reports were opened in LibreOffice, not yet in Microsoft Excel.</li>
@@ -25,8 +28,13 @@ under <em>Not in latest file</em>.</li>
 <li><strong>The same SKU at two suppliers.</strong> Your price could belong to the other product. The app asks for the
 vendor in Shopify files, and shows no margin when it sees that a price file covers both suppliers. It cannot
 notice this for a supplier you have not added.</li>
-<li><strong>Units.</strong> If a supplier changes from unit prices to case prices, the app warns only when most costs at
-least doubled or halved.</li>
+<li><strong>Prices per case.</strong> Choose the column with the units per case, or a case price is taken for the price of
+one. The app points this out only when most products seem to be sold below cost, or when most costs at least doubled or
+halved since the last list.</li>
+<li><strong>Tax.</strong> Some price lists include sales tax or VAT. The app cannot see that. Costs and your prices must both
+include it, or both leave it out.</li>
+<li><strong>Two price columns.</strong> Some suppliers add a column for the new prices and keep the old one. The app keeps
+reading the column you chose. It points out a new column with numbers, so check which one is current.</li>
 <li><strong>Order.</strong> The file you import last counts as the newest. Change the order in <em>Catalog history</em> if
 that is wrong.</li>
 <li><strong>Old margins</strong> use your current price with the earlier cost. They are not a record of what you earned.</li>
@@ -37,12 +45,16 @@ that is wrong.</li>
 <li>It does not change your prices, your store or your stock, and does not order anything.</li>
 <li>It does not read PDF files or older <code>.xls</code> files.</li>
 <li>It does not convert currencies, or match products between suppliers.</li>
+<li>It cannot use order forms without item numbers, or lists with a price column for each color or size.</li>
+<li>It reads one sheet per supplier. Add separate price sheets as separate suppliers.</li>
+<li>If your store spells a supplier as a vendor in several ways, you can choose one spelling or all vendors.</li>
 <li>SKUs must match exactly. Similar ones are pointed out, not joined.</li>
 <li>History is on one computer. It is not encrypted, shared or backed up automatically.</li>
 <li>There is no installer and there are no automatic updates.</li>
 </ul>
 <h2>Size and speed</h2>
 <p>With 20,000 products on the test computer, results took about four seconds to open, during which the window can stop
-responding for one to two seconds. A report of all 20,000 took about 14 seconds.</p>
+responding for one to two seconds. A report of all 20,000 took about 14 seconds. The largest real list, with 67,833
+products, opened in about five seconds.</p>
 </body>
 </html>
