@@ -16,7 +16,7 @@ from .model import (
     Severity,
     Supplier,
 )
-from .normalize import check_repeated_skus, has_extra_values, read_money, read_sku
+from .normalize import check_repeated_skus, has_extra_values, read_money, read_sku, tidy_issues
 
 
 def read_retail_prices(path: Path, mapping: RetailMapping, supplier: Supplier) -> RetailPriceList:
@@ -54,7 +54,7 @@ def read_retail_prices(path: Path, mapping: RetailMapping, supplier: Supplier) -
         )
         sku = read_sku(sku_cell, report)
         price = None
-        if not has_extra_values(row, len(table.headers), report):
+        if not has_extra_values(row, table, report):
             price = read_money(price_cell, "retail_price", mapping, report)
         prices.append(RetailPrice(row.number, sku, price))
 
@@ -66,7 +66,7 @@ def read_retail_prices(path: Path, mapping: RetailMapping, supplier: Supplier) -
             f"and that the decimal separator is '{mapping.decimal_separator}'."
         )
     check_repeated_skus(prices, issues)
-    issues.sort(key=lambda i: i.row_number or 0)
+    issues = tidy_issues(issues)
     return RetailPriceList(
         supplier,
         table.source_name,

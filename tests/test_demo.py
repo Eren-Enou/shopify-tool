@@ -45,7 +45,7 @@ def test_the_next_catalog_needs_no_new_mapping(store):
     table = read_table(demo.demo_folder() / demo.NEXT_CATALOG, mapping)
     catalog = normalize(table, mapping)
     assert catalog.issues == ()
-    assert import_warnings(store, supplier, table.sha256, "USD", catalog) == []
+    assert import_warnings(store, supplier, table.sha256, mapping, catalog) == []
     store.add_snapshot(supplier, demo.NEXT_CATALOG, table.sha256, mapping, catalog)
     results = load_results(store, supplier)
     reasons, margins = urgent(results)

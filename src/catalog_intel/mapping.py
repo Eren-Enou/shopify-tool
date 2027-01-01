@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import ClassVar
 
-from .model import CANONICAL_FIELDS, REQUIRED_FIELDS, CatalogError
+from .model import CANONICAL_FIELDS, REQUIRED_FIELDS, UNITS, CatalogError
 
 
 @dataclass(frozen=True)
@@ -28,7 +28,7 @@ class FileLayout:
 @dataclass(frozen=True)
 class Mapping:
     REQUIRED: ClassVar[tuple[str, ...]] = REQUIRED_FIELDS
-    AVAILABLE: ClassVar[tuple[str, ...]] = CANONICAL_FIELDS
+    AVAILABLE: ClassVar[tuple[str, ...]] = (*CANONICAL_FIELDS, UNITS)
 
     fields: dict[str, str]  # canonical field -> supplier column header
     currency: str

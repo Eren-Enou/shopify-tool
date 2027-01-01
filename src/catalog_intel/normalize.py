@@ -5,11 +5,12 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from collections.abc import Sequence
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from .ingest import BLANK, Cell, SourceRow, SourceTable
 from .mapping import Mapping
 from .model import (
+    UNITS,
     CatalogError,
     CatalogRecord,
     Issue,
@@ -22,6 +23,10 @@ from .model import (
 EXCEL_ERRORS = {"#N/A", "#REF!", "#VALUE!", "#NAME?", "#DIV/0!", "#NULL!", "#NUM!"}
 SYMBOL_CURRENCIES = {"€": "EUR", "£": "GBP"}
 DOLLAR_CURRENCIES = {"USD", "CAD", "AUD", "NZD", "SGD", "HKD", "MXN"}
+
+# A case price divided by its units, such as 10.00 / 3, is kept to six decimals. A cost for which
+# some price reaches the target exactly has no more than that, so the suggested price is the same.
+UNIT_COST = Decimal("0.000001")
 
 # Amounts a file must provide, with the codes for an unusable and a zero value.
 MONEY_CODES = {
@@ -41,7 +46,7 @@ def loose_key(sku: str) -> str:
 def normalize(table: SourceTable, mapping: Mapping) -> NormalizedCatalog:
     columns = mapping.resolve(table.headers)
     issues = list(table.issues)
-    records = [_record(row, columns, len(table.headers), mapping, issues) for row in table.rows]
+    records = [_record(row, columns, table, mapping, issues) for row in table.rows]
 
     if not any(r.sku for r in records):
         raise CatalogError("No row has a usable SKU. Check which column is mapped to 'sku'.")
@@ -51,11 +56,11 @@ def normalize(table: SourceTable, mapping: Mapping) -> NormalizedCatalog:
             f"and that the decimal separator is '{mapping.decimal_separator}'."
         )
     check_repeated_skus(records, issues)
-    issues.sort(key=lambda i: i.row_number or 0)
+    issues = tidy_issues(issues)
     return NormalizedCatalog(table.headers, tuple(records), tuple(issues), table.blank_rows)
 
 
-def _record(row, columns, width, mapping, issues) -> CatalogRecord:
+def _record(row, columns, table, mapping, issues) -> CatalogRecord:
     def report(code, severity, message, field=None):
         issues.append(Issue(code, severity, message, row.number, field))
 
@@ -66,13 +71,13 @@ def _record(row, columns, width, mapping, issues) -> CatalogRecord:
     raw = tuple(c.text for c in row.cells)
     sku = read_sku(cell("sku"), report)
 
-    if has_extra_values(row, width, report):
+    if has_extra_values(row, table, report):
         return CatalogRecord(row.number, sku, None, raw=raw)
 
     values = {}
     for field in columns:
         source = cell(field)
-        if field == "sku":
+        if field in ("sku", UNITS):
             continue
         if field in ("cost", "msrp"):
             values[field] = read_money(source, field, mapping, report)
@@ -80,11 +85,59 @@ def _record(row, columns, width, mapping, issues) -> CatalogRecord:
             values[field] = _barcode(source, report)
         else:
             values[field] = _text(source, field, report)
+    if UNITS in columns and values["cost"] is not None:
+        values["cost"] = _unit_cost(values["cost"], cell(UNITS), report)
     return CatalogRecord(row.number, sku, raw=raw, **values)
 
 
-def has_extra_values(row: SourceRow, width: int, report) -> bool:
+def _unit_cost(cost: Decimal, units: Cell, report) -> Decimal | None:
+    text = units.text.strip()
+    if re.fullmatch(r"[0-9]+(\.0+)?", text) and (number := Decimal(text)) > 0:
+        exact = cost / number
+        rounded = exact.quantize(UNIT_COST, ROUND_HALF_UP)
+        return cost if number == 1 else rounded.normalize() + 0
+    shown = f"The units per case '{text}' are" if text else "The units per case are empty or"
+    message = f"{shown} not a whole number above zero, so the cost of one unit is unknown."
+    report(IssueCode.INVALID_UNITS, Severity.ERROR, message, UNITS)
+    return None
+
+
+def tidy_issues(issues: list[Issue]) -> list[Issue]:
+    """In the order of the rows. What is true of many rows alike is said once for the file.
+
+    A list that stores every SKU as a number would otherwise hide its real problems.
+    """
+    found: dict[tuple[IssueCode, Severity], list[Issue]] = defaultdict(list)
+    for issue in issues:
+        found[issue.code, issue.severity].append(issue)
+    for (code, severity), same in found.items():
+        if len(same) < 2 or severity is not Severity.WARNING:
+            continue
+        where = f"{len(same):,} rows, the first on row {min(i.row_number or 0 for i in same)}"
+        if code is IssueCode.NUMERIC_SKU:
+            message = (
+                f"The SKUs are stored as numbers ({where}). If your SKUs begin with zeros, those "
+                "were already lost in this file."
+            )
+        elif code is IssueCode.ROW_SHAPE:
+            message = f"{UNNAMED_COLUMN} ({where})."
+        else:
+            continue
+        issues = [i for i in issues if (i.code, i.severity) != (code, severity)]
+        issues.append(Issue(code, severity, message, field=same[0].field))
+    return sorted(issues, key=lambda i: i.row_number or 0)
+
+
+UNNAMED_COLUMN = "Values to the right of the last column name were not used"
+
+
+def has_extra_values(row: SourceRow, table: SourceTable, report) -> bool:
+    """True if the values of the row may be in the wrong columns."""
+    width = len(table.headers)
     if not any(c.text.strip() for c in row.cells[width:]):
+        return False
+    if table.fixed_columns:
+        report(IssueCode.ROW_SHAPE, Severity.WARNING, f"{UNNAMED_COLUMN}.")
         return False
     report(
         IssueCode.ROW_SHAPE,

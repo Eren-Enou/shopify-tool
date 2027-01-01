@@ -153,7 +153,7 @@ def _import(args) -> None:
         mapping = load_mapping(args.mapping) if args.mapping else _saved_mapping(store, supplier)
         table = read_table(args.file, mapping)
         catalog = normalize(table, mapping)
-        warnings = import_warnings(store, supplier, table.sha256, mapping.currency, catalog)
+        warnings = import_warnings(store, supplier, table.sha256, mapping, catalog)
         if args.check:
             print(f"Checked {table.source_name}: {len(catalog.records)} rows. Nothing was saved.")
         else:

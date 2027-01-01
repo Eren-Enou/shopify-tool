@@ -495,6 +495,12 @@ class Store:
         )
         return {sku: _to_decimal(cost) for sku, cost in rows}
 
+    def headers(self, snapshot_id: int) -> tuple[str, ...]:
+        row = self._db.execute(
+            "SELECT headers_json FROM snapshot WHERE id = ?", (snapshot_id,)
+        ).fetchone()
+        return tuple(json.loads(row[0]))
+
     def snapshot(self, snapshot_id: int) -> Snapshot:
         """One snapshot with all of its records."""
         row = self._db.execute(SNAPSHOT_QUERY + "WHERE s.id = ?", (snapshot_id,)).fetchone()

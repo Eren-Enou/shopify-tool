@@ -7,9 +7,17 @@ from decimal import Decimal
 from pathlib import Path
 
 from .compare import GAP_PRODUCTS, Comparison, compare, first_catalog, is_gap
-from .ingest import SourceTable, read_table, sheets_with_data
-from .mapping import FileLayout
-from .model import CatalogError, Issue, NormalizedCatalog, Supplier
+from .ingest import (
+    SourceFile,
+    SourceRow,
+    SourceTable,
+    read_file,
+    sheets_with_data,
+    table_below,
+)
+from .mapping import FileLayout, Mapping
+from .model import UNITS, CatalogError, Issue, NormalizedCatalog, Supplier
+from .normalize import parse_money
 from .pricing import OtherCatalog, ProfitabilityReport, analyze
 from .retail import read_retail_prices
 from .store import Store
@@ -23,16 +31,31 @@ class Preview:
     sheets: tuple[str, ...] = ()
     table: SourceTable | None = None
     problem: str | None = None
+    file: SourceFile | None = None
+
+    @property
+    def rows(self) -> tuple[SourceRow, ...]:
+        """The top of the file as it is, to find the row with the column names in."""
+        return self.file.rows[:PREVIEW_ROWS] if self.file else ()
 
 
-def preview_file(path: Path, layout: FileLayout) -> Preview:
-    sheets: tuple[str, ...] = ()
+PREVIEW_ROWS = 40
+
+
+def preview_file(path: Path, layout: FileLayout, known: Preview | None = None) -> Preview:
+    """Read a file to show it. `known` is an earlier preview of it, if the file is unchanged."""
+    sheets, file = (known.sheets, known.file) if known else ((), None)
+    workbook = path.suffix.lower() == ".xlsx"
     try:
-        if path.suffix.lower() == ".xlsx":
-            sheets = sheets_with_data(path)
-        return Preview(layout, sheets, read_table(path, layout))
+        # In a text file, the separator can depend on the row with the column names.
+        if not (workbook and file and known.layout.sheet == layout.sheet):
+            file = None
+            if workbook:
+                sheets = sheets or sheets_with_data(path)
+            file = read_file(path, layout)
+        return Preview(layout, sheets, table_below(file, layout.header_row), file=file)
     except CatalogError as exc:
-        return Preview(layout, sheets, problem=str(exc))
+        return Preview(layout, sheets, problem=str(exc), file=file)
 
 
 def supplier_code(name: str, taken: set[str]) -> str:
@@ -47,7 +70,7 @@ def supplier_code(name: str, taken: set[str]) -> str:
 
 
 def import_warnings(
-    store: Store, supplier: Supplier, sha256: str, currency: str, catalog: NormalizedCatalog
+    store: Store, supplier: Supplier, sha256: str, mapping: Mapping, catalog: NormalizedCatalog
 ) -> list[str]:
     """Signs that a file is not what it seems to be. The merchant decides what they mean."""
     warnings = [
@@ -79,10 +102,22 @@ def import_warnings(
                 "in this file. If it is only a part of the price list, changes to the other "
                 "products cannot be shown. A complete list gives better results."
             )
-        if earlier[0].currency != currency:
+        if added := _new_amounts(store.headers(earlier[0].id), mapping, catalog):
+            warnings.append(
+                f"This file has {'a new column' if len(added) == 1 else 'new columns'} with "
+                f"numbers: {', '.join(added[:3])}. The cost is still read from "
+                f"'{mapping.fields['cost']}'. Check that this is the current price and not an "
+                "older one."
+            )
+        if (UNITS in mapping.fields) != (UNITS in earlier[0].mapped_fields):
+            warnings.append(
+                "Units per case were used for only one of this file and the last catalog. If the "
+                "cost in the other one is for a whole case, cost changes will be wrong."
+            )
+        if earlier[0].currency != mapping.currency:
             warnings.append(
                 f"The last catalog from {supplier.name} is in {earlier[0].currency}, but this one "
-                f"is in {currency}. Costs in different currencies are not compared."
+                f"is in {mapping.currency}. Costs in different currencies are not compared."
             )
         elif jumped := _doubled_or_halved(last, catalog):
             warnings.append(
@@ -91,6 +126,35 @@ def import_warnings(
                 "price."
             )
     return warnings
+
+
+def _new_amounts(
+    before: tuple[str, ...], mapping: Mapping, catalog: NormalizedCatalog
+) -> list[str]:
+    """Columns that were not in the last file and hold amounts for most products.
+
+    Some suppliers put the previous and the current price side by side and name both after their
+    dates. The saved mapping then still fits, but reads the price that is now the previous one.
+    """
+    if mapping.fields["cost"] not in before:
+        return []  # the cost column was chosen anew
+    found = []
+    for index, header in enumerate(catalog.headers):
+        if not header or header in before:
+            continue
+        amounts = sum(_is_amount(r.raw[index : index + 1], mapping) for r in catalog.records)
+        if amounts * 2 > len(catalog.records):
+            found.append(f"'{header}'")
+    return found
+
+
+def _is_amount(cell: tuple[str, ...], mapping: Mapping) -> bool:
+    for separator in {mapping.decimal_separator, "."}:  # a number in Excel always has a point
+        try:
+            return bool(cell) and parse_money(cell[0].strip(), mapping.currency, separator) > 0
+        except ValueError:
+            continue
+    return False
 
 
 def _doubled_or_halved(last: dict[str, Decimal | None], catalog: NormalizedCatalog) -> int:

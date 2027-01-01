@@ -15,9 +15,9 @@ from .. import shopify
 from ..describe import FIELD_LABELS
 from ..ingest import SourceTable
 from ..mapping import FileLayout, Mapping, RetailMapping
-from ..model import CatalogError, Issue, Severity, Snapshot
+from ..model import UNITS, CatalogError, Issue, Severity, Snapshot
 from ..workflow import Preview, preview_file
-from .widgets import scale
+from .widgets import MUTED, scale
 
 NOT_USED = "(not used)"
 CHOOSE = "(choose a column)"
@@ -27,12 +27,18 @@ LABELS = {
     "sku": "SKU / item number",
     "cost": "Wholesale cost",
     "retail_price": "Your selling price",
+    "units": "Units per case",
     **FIELD_LABELS,
 }
 SEPARATORS = {"Detect": None, "Comma  ,": ",", "Semicolon  ;": ";", "Tab": "\t", "Bar  |": "|"}
 DECIMALS = {"1,234.56": ".", "1.234,56": ","}
 CURRENCIES = ("USD", "CAD", "EUR", "GBP", "AUD", "NZD", "CHF", "SEK", "NOK", "DKK", "JPY")
-PREVIEW_ROWS = 5
+PREVIEW_HEIGHT = 7  # rows
+MOST_COLUMNS = 200  # shown in the preview; any named column can still be chosen
+UNITS_HELP = (
+    "Units per case: choose this column only if the cost is for a whole case. The cost is then "
+    "divided by it, so that it can be compared with what you charge for one."
+)
 
 
 class Dialog(tk.Toplevel):
@@ -140,6 +146,7 @@ class MappingDialog(Dialog):
         self._wanted = {f: c.strip() for f, c in initial.fields.items()} if initial else {}
         self._not_found = set(self._wanted)
         self.preview: Preview | None = None
+        self.known: Preview | None = None  # the last one, kept to avoid reading the file again
         layout = initial.layout if initial else FileLayout()
         self._encoding = layout.encoding
 
@@ -168,8 +175,8 @@ class MappingDialog(Dialog):
         ttk.Label(self.body, text=path.name, style="Heading.TLabel").pack(anchor="w")
         ttk.Label(
             self.body,
-            text=f"Choose which column in {what} holds what. The first rows of the file are shown "
-            "below. You do this once: the app remembers your choices.",
+            text="Click the row that holds the column names. Then choose which column in "
+            f"{what} holds what. You do this once: the app remembers your choices.",
             wraplength=self.px(800),
         ).pack(anchor="w", pady=(2, 10))
         self._file_options()
@@ -177,10 +184,16 @@ class MappingDialog(Dialog):
         self.preset.pack(fill="x")
         # A fixed size, or a file with many columns would make the window wider than the screen.
         frame = ttk.Frame(self.body, width=self.px(900))
-        self.grid_view = ttk.Treeview(frame, show="headings", height=PREVIEW_ROWS)
+        self.grid_view = ttk.Treeview(
+            frame, show="headings", height=PREVIEW_HEIGHT, selectmode="browse"
+        )
+        self.grid_view.tag_configure("above", foreground=MUTED)
+        self.grid_view.bind("<<TreeviewSelect>>", self._row_chosen)
         scroll = ttk.Scrollbar(frame, orient="horizontal", command=self.grid_view.xview)
-        self.grid_view.configure(xscrollcommand=scroll.set)
+        down = ttk.Scrollbar(frame, orient="vertical", command=self.grid_view.yview)
+        self.grid_view.configure(xscrollcommand=scroll.set, yscrollcommand=down.set)
         scroll.pack(side="bottom", fill="x")
+        down.pack(side="right", fill="y")
         self.grid_view.pack(fill="both", expand=True)
         frame.configure(height=self.grid_view.winfo_reqheight() + scroll.winfo_reqheight())
         frame.pack_propagate(False)
@@ -218,7 +231,7 @@ class MappingDialog(Dialog):
             )
             box.bind("<<ComboboxSelected>>", lambda _: self.read_file())
             box.pack(side="left", padx=(6, 16))
-        self.read_button = ttk.Button(bar, text="Read file again", command=self.read_file)
+        self.read_button = ttk.Button(bar, text="Read file again", command=self._read_anew)
         self.read_button.pack(side="left")
 
     def _fields(self) -> None:
@@ -241,6 +254,10 @@ class MappingDialog(Dialog):
                 grid, row, 3, LABELS[field], self.columns[field], self.samples[field]
             )
         ttk.Label(grid, text="* required").grid(row=9, column=0, sticky="w", pady=(6, 0))
+        if UNITS in self._kind.AVAILABLE:
+            ttk.Label(grid, text=UNITS_HELP, style="Muted.TLabel", wraplength=self.px(420)).grid(
+                row=len(required) + 2, column=0, columnspan=3, rowspan=3, sticky="nw", pady=6
+            )
 
     @staticmethod
     def _field(
@@ -327,6 +344,16 @@ class MappingDialog(Dialog):
         found = shopify.row_vendors(table.headers, [[c.text for c in r.cells] for r in table.rows])
         return tuple(sorted({v for v in found or () if v}, key=str.casefold))
 
+    def _row_chosen(self, _: object) -> None:
+        chosen = self.grid_view.selection()
+        if self.preview and chosen and chosen[0] != str(self.preview.layout.header_row):
+            self.header_row.set(chosen[0])
+            self.read_file()
+
+    def _read_anew(self) -> None:
+        self.known = None
+        self.read_file()
+
     def read_file(self) -> None:
         text = self.header_row.get().strip()
         if not (text.isascii() and text.isdigit() and int(text) >= 1):
@@ -343,13 +370,13 @@ class MappingDialog(Dialog):
         self.preview = None
         self.continue_button.state(["disabled"])
         self.message.set("")
-        path = self._path  # the background task must not hold on to this window
-        self._run("Reading the file...", lambda: preview_file(path, layout), self._loaded)
+        path, known = self._path, self.known  # the background task must not hold on to this window
+        self._run("Reading the file...", lambda: preview_file(path, layout, known), self._loaded)
 
     def _loaded(self, preview: Preview) -> None:
         if not self.winfo_exists():
             return
-        self.preview = preview
+        self.preview = self.known = preview
         self.continue_button.state(["!disabled"])
         if self.sheet_box is not None:
             self.sheet_box.configure(values=preview.sheets)
@@ -368,6 +395,8 @@ class MappingDialog(Dialog):
         problem = preview.problem or ""
         if problem and len(preview.sheets) > 1 and not self.sheet.get():
             problem = "This workbook has several sheets with data. Choose one above."
+        elif preview.rows and not preview.table:
+            problem += " Click the row that holds the column names."
         if preview.table and self._not_found:
             lost = [
                 f"'{self._wanted[f]}' ({LABELS[f]})" for f in self.columns if f in self._not_found
@@ -382,12 +411,30 @@ class MappingDialog(Dialog):
         view = self.grid_view
         view.delete(*view.get_children())
         headers = preview.table.headers if preview.table else ()
-        view.configure(columns=[str(i) for i in range(len(headers))])
-        for i, header in enumerate(headers):
-            view.heading(str(i), text=header or "(no name)", anchor="w")
+        used = max(
+            (i + 1 for r in preview.rows for i, c in enumerate(r.cells) if c.text), default=0
+        )
+        width = max(len(headers), min(used, MOST_COLUMNS))
+        view.configure(columns=["row", *(str(i) for i in range(width))])
+        view.heading("row", text="Row", anchor="e")
+        view.column("row", width=self.px(40), minwidth=self.px(40), stretch=False, anchor="e")
+        for i in range(width):
+            header = headers[i] if i < len(headers) else ""
+            view.heading(str(i), text=_one_line(header) or "(no name)", anchor="w")
             view.column(str(i), width=self.px(130), minwidth=self.px(80), stretch=False)
-        for row in preview.table.rows[:PREVIEW_ROWS] if preview.table else ():
-            view.insert("", "end", values=[_one_line(c.text) for c in row.cells[: len(headers)]])
+        chosen = preview.layout.header_row
+        for row in preview.rows:
+            view.insert(
+                "",
+                "end",
+                iid=str(row.number),
+                values=[row.number, *(_one_line(c.text) for c in row.cells[:width])],
+                tags=("above",) if row.number < chosen else (),
+            )
+        if view.exists(str(chosen)):
+            view.selection_set(str(chosen))
+            # With the row before it on top, so that the first products are visible too.
+            view.yview_moveto(max(0, view.index(str(chosen)) - 1) / len(preview.rows))
 
     def mapping(self) -> Mapping:
         """The chosen mapping, or CatalogError in the terms used on screen."""

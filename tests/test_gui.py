@@ -239,6 +239,56 @@ def test_changed_layout_reopens_the_mapping(gui, write_csv):
     assert gui.app.store.snapshot(1).mapped_fields[0] == "barcode"  # history keeps its own
 
 
+def test_choosing_the_row_with_the_column_names(gui, write_xlsx, monkeypatch):
+    """As in real price lists: titles first, a case price, and the names further down."""
+    title = [["Gross price list"], [None], ["Valid from January"], [None]]
+    rows = [["Code", "Text", "Case price", "Case size"], ["007", "Soap", 12, 6], ["8", "Brush", 9]]
+    path = write_xlsx(title + rows)
+    gui.add_supplier()
+    dialog = gui.open_import(path)
+    shown = dialog.grid_view
+    assert [shown.set(i, "row") for i in shown.get_children()] == [str(n) for n in range(1, 8)]
+    monkeypatch.setattr("catalog_intel.workflow.read_file", None)  # the file is not read again
+    shown.selection_set("2")
+    gui.settle()
+    assert "Click the row that holds the column names" in dialog.message.get()
+    shown.selection_set("5")
+    gui.settle()
+    assert dialog.header_row.get() == "5" and dialog.message.get() == ""
+    assert dialog.preview.table.headers == ("Code", "Text", "Case price", "Case size")
+    gui.map_columns({"sku": "Code", "cost": "Case price", "units": "Case size"})
+    gui.accept()
+    costs = {r.cells["sku"]: r.cells["new_cost"] for r in gui.app.rows}
+    assert costs == {"007": "2.00", "8": ""}
+    assert gui.app.hint.get().endswith("divided by the units per case.")
+
+
+def test_a_renamed_sheet_is_chosen_again(gui, write_xlsx):
+    rows = [["Item No.", "Wholesale"], ["007", 2]]
+    info = {"Info": [["Legend"]]}
+    gui.add_supplier()
+    dialog = gui.open_import(write_xlsx(rows, "a.xlsx", extra_sheets=info))
+    dialog.sheet.set("Products")
+    dialog.read_file()
+    gui.settle()
+    gui.map_columns({"sku": "Item No.", "cost": "Wholesale"})
+    gui.accept()
+    path = write_xlsx([*rows, ["008", 3]], "b.xlsx", extra_sheets=info)
+    book = openpyxl.load_workbook(path)
+    book["Products"].title = "Prices 2027"
+    book.save(path)
+    dialog = gui.open_import(path)
+    assert "Sheet 'Products' was not found" in dialog.message.get()
+    dialog.sheet.set("Prices 2027")
+    dialog.read_file()
+    gui.settle()
+    assert dialog.columns["cost"].get() == "Wholesale"  # the saved columns are kept
+    dialog.continue_button.invoke()
+    gui.settle()
+    gui.accept()
+    assert sorted(gui.shown()) == ["007", "008"]
+
+
 def test_workbook_with_several_sheets(gui, write_xlsx):
     rows = [["Item No.", "Wholesale"], ["007", 2]]
     path = write_xlsx(rows, extra_sheets={"Old": rows})

@@ -32,3 +32,6 @@ dist/
 .vscode/
 .idea/
 .claude/settings.local.json
+
+# Third-party price lists, prospects and customer answers: never in this public repository.
+/private/

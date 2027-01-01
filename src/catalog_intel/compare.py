@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
-from .model import INFO_FIELDS, CatalogError, CatalogRecord, Snapshot
+from .model import INFO_FIELDS, UNITS, CatalogError, CatalogRecord, Snapshot
 from .normalize import loose_key
 
 # When a file lacks this much of the other one, it may be incomplete rather than different.
@@ -80,6 +80,13 @@ class Comparison:
     # Signs that a file was a partial delivery. Its gaps then say nothing about the products.
     latest_incomplete: bool = False
     earlier_incomplete: bool = False
+
+    @property
+    def one_has_units(self) -> bool:
+        """True when a column with the units per case was used for only one of the files."""
+        return self.old is not None and (
+            (UNITS in self.old.mapped_fields) != (UNITS in self.new.mapped_fields)
+        )
 
     def of(self, change: Change) -> list[ProductChange]:
         return [c for c in self.changes if c.change is change]

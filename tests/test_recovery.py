@@ -75,7 +75,9 @@ def test_a_file_from_another_supplier_is_pointed_out(store, mapping):
     acme, other = store.add_supplier("acme", "Acme"), store.add_supplier("other", "Other Co")
 
     def warnings(supplier, sha, *skus, currency="USD"):
-        return import_warnings(store, supplier, sha, currency, catalog(*skus))
+        return import_warnings(
+            store, supplier, sha, replace(mapping, currency=currency), catalog(*skus)
+        )
 
     assert warnings(acme, "jan", "A", "B") == []  # nothing to judge a first catalog by
     add(store, acme, mapping, "jan", "A", "B", "C", "D")

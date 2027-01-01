@@ -51,7 +51,7 @@ class Shop:
         mapping = mapping or self.store.profile(supplier) or COLUMNS
         table = read_table(path, mapping)
         catalog = normalize(table, mapping)
-        warnings = import_warnings(self.store, supplier, table.sha256, "USD", catalog)
+        warnings = import_warnings(self.store, supplier, table.sha256, mapping, catalog)
         self.store.add_snapshot(supplier, name, table.sha256, mapping, catalog)
         self.store.save_profile(supplier, mapping)
         return warnings
@@ -317,7 +317,8 @@ def test_large_catalog_from_file_to_report(shop):
     below = {f"{i:06}" for i in raised if i % 2 == 0}
     groups = shop.latest.report.groups()
     assert {m.product.sku for m in groups["newly_below_target"]} == below
-    assert len(shop.attention) == len(raised) + total // 50
+    # Only what the shop sells: every second product, and all of those that are gone.
+    assert len(shop.attention) == len(below) + total // 50
     rows = build_rows(shop.latest)
     changes, _ = build_filters(rows, shop.latest)
     assert next(f.count for f in changes if f.key == "attention") == len(shop.attention)

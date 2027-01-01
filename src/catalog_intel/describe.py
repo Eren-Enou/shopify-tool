@@ -10,6 +10,8 @@ from .pricing import MarginStatus, Profitability, ProfitabilityReport
 # A supplier raising a cost by this much deserves a look even while the margin holds.
 LARGE_COST_INCREASE = Decimal(10)  # percent
 CHECK = 5  # the urgency of data that has to be checked
+# So many products sold below cost are rather a sign that the cost is for a whole case.
+MANY_BELOW_COST = 5
 
 CHANGE_LABELS = {
     Change.NEW: "New",
@@ -36,6 +38,7 @@ GROUP_LABELS = {
     "improved": "Profit per unit up",
     "cannot_evaluate": "Margin unknown",
 }
+UNIT_COST_NOTE = "For one unit: the cost in the file divided by the units per case."
 FIELD_LABELS = {
     "name": "Product name",
     "barcode": "Barcode",
@@ -82,6 +85,21 @@ def cautions(comparison: Comparison, report: ProfitabilityReport | None) -> list
             "another supplier, and your price file covers both. No margin is shown there. Use a "
             "price file with only this supplier's products."
         )
+    if comparison.one_has_units:
+        found.append(
+            "Units per case were used for only one of the two files. If the cost in the other one "
+            "is for a whole case, the cost changes shown here are wrong. Import that file again "
+            "with its column for the units per case, and archive the old import."
+        )
+    if report:
+        known = [p for p in report.products if p.current_profit is not None]
+        below = sum(p.current_profit < 0 for p in known)
+        if below >= MANY_BELOW_COST and below * 2 > len(known):
+            found.append(
+                f"{below:,} of {len(known):,} products seem to be sold below cost. Check that the "
+                "cost is the price of one unit. If it is for a whole case, import the file again "
+                "and choose the column with the units per case."
+            )
     return found
 
 
@@ -100,8 +118,14 @@ def _belongs(number: int) -> str:
 def attention(p: ProductChange, m: Profitability | None) -> tuple[tuple[int, str], ...]:
     """Why a product needs the merchant's attention: (urgency, reason), most urgent first.
 
-    Empty when nothing does. A product the merchant has no price for is not a problem in itself.
+    Empty when nothing does. Supplier lists are often much longer than what a shop sells, so once
+    there are retail prices, only the products in them count.
     """
+    if m and not m.in_retail_file:
+        similar = ", ".join(m.similar_priced)
+        return (
+            ((CHECK, f"Check: your price file has the similar SKU {similar}"),) if similar else ()
+        )
     found = []
     status = m.status if m else None
     if m and m.current_profit is not None and m.current_profit < 0:

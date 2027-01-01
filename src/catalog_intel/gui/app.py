@@ -20,11 +20,11 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from .. import __version__, demo
-from ..describe import LARGE_COST_INCREASE, cautions
+from ..describe import LARGE_COST_INCREASE, UNIT_COST_NOTE, cautions
 from ..export_report import write_report
 from ..ingest import SourceTable, read_table
 from ..mapping import Mapping, RetailMapping
-from ..model import CatalogError, NormalizedCatalog, Snapshot, Supplier
+from ..model import UNITS, CatalogError, NormalizedCatalog, Snapshot, Supplier
 from ..normalize import normalize
 from ..pricing import parse_target_margin
 from ..retail import read_retail_prices
@@ -675,9 +675,7 @@ class App:
             def check() -> tuple[NormalizedCatalog, list[str]]:
                 catalog = normalize(table, mapping)
                 with Store(database) as store:
-                    warnings = import_warnings(
-                        store, supplier, table.sha256, mapping.currency, catalog
-                    )
+                    warnings = import_warnings(store, supplier, table.sha256, mapping, catalog)
                 return catalog, warnings
 
             self.run(
@@ -929,6 +927,8 @@ class App:
                     f"None of the SKUs in {retail.source_name} match this supplier's products. "
                     "Check that it is the right file and SKU column."
                 )
+        if results and UNITS in results.comparison.new.mapped_fields:
+            hint += f" Cost: {UNIT_COST_NOTE[0].lower()}{UNIT_COST_NOTE[1:]}"
         found = cautions(results.comparison, results.report) if results else []
         self.caution.configure(text="\n".join(found))
         if found:
@@ -1131,6 +1131,7 @@ class App:
             f"5. Its cost went up by {LARGE_COST_INCREASE}% or more, even if the margin holds.\n"
             "6. Its data has to be checked, for example because the SKU appears twice or the cost "
             "is not a number. Nothing is calculated from such data.\n\n"
+            "Once you have added your prices, only products in your price file count.\n\n"
             "Choose a product in the table to see the details.",
             parent=self.root,
         )

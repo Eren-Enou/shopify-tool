@@ -41,6 +41,17 @@ class SourceRow(NamedTuple):
 
 
 @dataclass(frozen=True)
+class SourceFile:
+    """Every row of one sheet, before it is known which row holds the column names."""
+
+    name: str
+    sha256: str
+    rows: tuple[SourceRow, ...]
+    issues: tuple[Issue, ...] = ()
+    fixed_columns: bool = False  # cells have their own place, as in Excel, and cannot shift
+
+
+@dataclass(frozen=True)
 class SourceTable:
     source_name: str
     sha256: str
@@ -48,9 +59,14 @@ class SourceTable:
     rows: tuple[SourceRow, ...]
     blank_rows: int
     issues: tuple[Issue, ...] = ()
+    fixed_columns: bool = False
 
 
 def read_table(path: Path, layout: FileLayout | Mapping) -> SourceTable:
+    return table_below(read_file(path, layout), layout.header_row)
+
+
+def read_file(path: Path, layout: FileLayout | Mapping) -> SourceFile:
     data = _read_bytes(path)
 
     issues: list[Issue] = []
@@ -63,31 +79,36 @@ def read_table(path: Path, layout: FileLayout | Mapping) -> SourceTable:
         raise CatalogError(
             f"'{path.name}' is not a supported file type. Save it as .xlsx or .csv and try again."
         )
+    sha256 = hashlib.sha256(data).hexdigest()
+    return SourceFile(path.name, sha256, tuple(rows), tuple(issues), suffix == ".xlsx")
 
-    header = next((r for r in rows if r.number == layout.header_row), None)
+
+def table_below(file: SourceFile, header_row: int) -> SourceTable:
+    header = next((r for r in file.rows if r.number == header_row), None)
     if header is None or not any(c.text.strip() for c in header.cells):
-        raise CatalogError(f"No column headers were found on row {layout.header_row}.")
+        raise CatalogError(f"No column headers were found on row {header_row}.")
     headers = [c.text.strip() for c in header.cells]
     while not headers[-1]:
         headers.pop()
 
     body, blank = [], 0
-    for row in rows:
-        if row.number <= layout.header_row:
+    for row in file.rows:
+        if row.number <= header_row:
             continue
         if any(c.text.strip() or c.kind == "formula" for c in row.cells):
             body.append(row)
         else:
             blank += 1
     if not body:
-        raise CatalogError(f"'{path.name}' has column headers but no product rows.")
+        raise CatalogError(f"'{file.name}' has column headers but no product rows.")
     return SourceTable(
-        path.name,
-        hashlib.sha256(data).hexdigest(),
+        file.name,
+        file.sha256,
         tuple(headers),
         tuple(body),
         blank,
-        tuple(issues),
+        file.issues,
+        file.fixed_columns,
     )
 
 
@@ -168,16 +189,28 @@ def _detect_delimiter(text: str, header_row: int, name: str) -> str:
 
 
 def _read_xlsx(data: bytes, name: str, layout: FileLayout) -> list[SourceRow]:
+    with _workbook(data, name) as values:
+        sheet = _choose_sheet(values, layout.sheet, name)
+        if not _has_formulas(data, values[sheet]):
+            return [
+                SourceRow(number, tuple(_convert(cell) for cell in row))
+                for number, row in enumerate(_iter_rows(values[sheet]), start=1)
+            ]
     # Two views of the same file: saved results, and formulas, so that a formula
     # without a saved result is reported instead of looking like an empty cell.
     with _workbook(data, name) as values, _workbook(data, name, formulas=True) as formulas:
-        sheet = _choose_sheet(values, layout.sheet, name)
         rows = []
         pairs = zip(_iter_rows(values[sheet]), _iter_rows(formulas[sheet]), strict=True)
         for number, (value_row, formula_row) in enumerate(pairs, start=1):
             cells = tuple(_convert(v, f) for v, f in zip(value_row, formula_row, strict=True))
             rows.append(SourceRow(number, cells))
         return rows
+
+
+def _has_formulas(data: bytes, sheet) -> bool:
+    """Most price lists have none. Their sheet then needs to be read only once."""
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        return re.search(rb"<(\w+:)?f[\s/>]", archive.read(sheet._worksheet_path)) is not None
 
 
 def sheets_with_data(path: Path) -> tuple[str, ...]:
@@ -253,10 +286,11 @@ def _choose_sheet(book, wanted: str | None, name: str) -> str:
     return filled[0]
 
 
-def _convert(cell, formula_cell) -> Cell:
+def _convert(cell, formula_cell=None) -> Cell:
     value = cell.value
     if value is None:
-        return Cell("", "formula") if formula_cell.data_type == "f" else BLANK
+        formula = formula_cell is not None and formula_cell.data_type == "f"
+        return Cell("", "formula") if formula else BLANK
     if isinstance(value, bool):
         return Cell("TRUE" if value else "FALSE")
     if isinstance(value, int | float):

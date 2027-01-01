@@ -9,6 +9,8 @@ from enum import StrEnum
 REQUIRED_FIELDS = ("sku", "cost")
 INFO_FIELDS = ("name", "barcode", "brand", "category", "description", "msrp")
 CANONICAL_FIELDS = REQUIRED_FIELDS + INFO_FIELDS
+# A column that is not kept as such: how many units the cost is for, when it is for a whole case.
+UNITS = "units"
 
 
 class CatalogError(Exception):
@@ -28,6 +30,7 @@ class IssueCode(StrEnum):
     SIMILAR_SKU = "similar_sku"
     NUMERIC_SKU = "numeric_sku"
     INVALID_COST = "invalid_cost"
+    INVALID_UNITS = "invalid_units"
     ZERO_COST = "zero_cost"
     INVALID_PRICE = "invalid_price"
     ZERO_PRICE = "zero_price"
@@ -51,7 +54,7 @@ class CatalogRecord:
 
     row_number: int
     sku: str | None
-    cost: Decimal | None
+    cost: Decimal | None  # of one unit, if the mapping names a column with the units per case
     name: str | None = None
     barcode: str | None = None
     brand: str | None = None

@@ -51,6 +51,7 @@ class Profitability:
     trend: Trend
     newly_below_target: bool = False
     in_retail_file: bool = False  # even if its price there cannot be used
+    similar_priced: tuple[str, ...] = ()  # SKUs in that file that are written almost the same
     retail_price: Decimal | None = None
     previous_profit: Decimal | None = None
     current_profit: Decimal | None = None
@@ -274,6 +275,7 @@ def _evaluate(
         trend=trend,
         newly_below_target=newly_below,
         in_retail_file=bool(price_rows),
+        similar_priced=() if price_rows else tuple(similar),
         retail_price=retail,
         previous_profit=old_profit,
         current_profit=new_profit,

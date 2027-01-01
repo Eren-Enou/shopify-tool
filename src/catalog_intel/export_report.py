@@ -25,6 +25,7 @@ from .describe import (
     GROUP_LABELS,
     LARGE_COST_INCREASE,
     MARGIN_LABELS,
+    UNIT_COST_NOTE,
     attention,
     attention_text,
     cautions,
@@ -32,7 +33,7 @@ from .describe import (
     notes,
     price_rise,
 )
-from .model import CatalogError, Issue, Severity, Snapshot
+from .model import UNITS, CatalogError, Issue, Severity, Snapshot
 from .pricing import Profitability, currency_unit
 from .workflow import Results
 
@@ -227,6 +228,8 @@ def _summary(sheet: Worksheet, results: Results, shown: int, showing: str) -> No
         else "Nothing: this is a first catalog",
     )
     line("Currency", new.currency)
+    if UNITS in new.mapped_fields:
+        line("Cost", UNIT_COST_NOTE)
     line("Products in this report", f"{shown:,} of {len(comparison.changes):,}. Showing: {showing}")
     if report:
         line("Your prices", _describe_retail(results))
@@ -247,8 +250,9 @@ def _summary(sheet: Worksheet, results: Results, shown: int, showing: str) -> No
     line(
         "What this means",
         "Sold below cost or below the target margin, sold by you but not in the latest file, cost "
-        f"up by {LARGE_COST_INCREASE}% or more, or data that has to be checked. The Needs "
-        "attention sheet lists those among the exported products, most urgent first.",
+        f"up by {LARGE_COST_INCREASE}% or more, or data that has to be checked. With your prices, "
+        "only products in your price file count. The Needs attention sheet lists those among the "
+        "exported products, most urgent first.",
     )
     if comparison.old:
         section("All products by catalog change")
