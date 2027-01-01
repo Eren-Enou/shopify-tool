@@ -20,7 +20,13 @@ converter.
 | Histories of all earlier versions open | Databases in `tests/data` |
 | The packaged application runs with Python removed from the search path | Self-test of the build |
 
-Release candidate 1.0.0rc3 is being built from this state.
+Release candidate 1.0.0rc3 was built from commit `8a41e34`; a separate clone gave identical files. The packaged
+application passed its self-test and opened histories of 1.0.0rc2 and two earlier formats unchanged.
+
+| File in `dist` (not published) | SHA-256 |
+| --- | --- |
+| `SupplierCatalogIntelligence-1.0.0rc3-evaluation.zip` | `9c59432ec907614359d1ed159f37b2185107ebf00edfa765084a5a7512c7c818` |
+| `SupplierCatalogIntelligence-1.0.0rc3-windows-x64.zip` | `3b8f116a62250fae15b6c0da2e8b2b85d8d81084ae8dd3a56bb9a13c58d33f9c` |
 
 **Commercial viability: unproven, and harder than assumed.** Nobody outside the project has used the
 application, and no one has been asked to pay.
